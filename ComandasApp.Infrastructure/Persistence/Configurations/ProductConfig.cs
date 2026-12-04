@@ -17,6 +17,11 @@ namespace ComandasApp.Infrastructure.Persistence.Configurations
             builder.Property(p => p.Description)
                 .HasMaxLength(500);
 
+            builder.Property(p => p.Icon)
+                .IsRequired()
+                .HasMaxLength(50)
+                .HasDefaultValue("restaurant_menu");
+
             builder.Property(p => p.Price)
                 .HasColumnType("decimal(18,2)")
                 .IsRequired();
@@ -24,6 +29,11 @@ namespace ComandasApp.Infrastructure.Persistence.Configurations
             builder.Property(p => p.IsAvailable)
                 .IsRequired()
                 .HasDefaultValue(true);
+
+            builder.HasOne(p => p.Category)
+                .WithMany()
+                .HasForeignKey(p => p.CategoryId)
+                .OnDelete(DeleteBehavior.SetNull);
         }
     }
 }

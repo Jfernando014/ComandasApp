@@ -17,6 +17,10 @@ namespace ComandasApp.Infrastructure
                     b => b.MigrationsAssembly(typeof(ComandasDbContext).Assembly.FullName)));
 
             services.AddScoped<IOrderRepository, OrderRepository>();
+            services.AddScoped<ITableRepository, TableRepository>();
+            services.AddScoped<IMenuCategoryRepository, MenuCategoryRepository>();
+            services.AddScoped<IProductRepository, ProductRepository>();
+            services.AddScoped<IDailyMenuRepository, DailyMenuRepository>();
 
             return services;
         }
