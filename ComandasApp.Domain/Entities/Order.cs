@@ -5,40 +5,106 @@ namespace ComandasApp.Domain.Entities
     public class Order
     {
         public Guid Id { get; private set; }
+        public int OrderNumber { get; private set; }
+        public Guid? TableId { get; private set; }
+        public Table? Table { get; private set; }
         public string TableNumber { get; private set; } = string.Empty;
         public string? CustomerName { get; private set; }
+        public int GuestCount { get; private set; } = 1;
+        public string? Notes { get; private set; }
         public DateTime CreatedAt { get; private set; }
+        public DateTime? StartedPreparingAt { get; private set; }
+        public DateTime? ReadyAt { get; private set; }
+        public DateTime? DeliveredAt { get; private set; }
+        public DateTime? CancelledAt { get; private set; }
         public OrderStatus Status { get; private set; }
-        
+
         private readonly List<OrderItem> _items = new();
         public IReadOnlyCollection<OrderItem> Items => _items.AsReadOnly();
 
         private Order() { } // Para EF Core
 
-        private Order(string tableNumber, string? customerName)
+        private Order(
+            string tableNumber,
+            string? customerName,
+            Guid? tableId,
+            int guestCount,
+            int orderNumber,
+            string? notes)
         {
             Id = Guid.NewGuid();
-            TableNumber = tableNumber;
-            CustomerName = customerName;
+            TableNumber = tableNumber.Trim();
+            CustomerName = string.IsNullOrWhiteSpace(customerName) ? null : customerName.Trim();
+            TableId = tableId;
+            GuestCount = guestCount;
+            OrderNumber = orderNumber;
+            Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
             CreatedAt = DateTime.UtcNow;
             Status = OrderStatus.Pending;
         }
 
-        public static Order Create(string tableNumber, string? customerName = null)
+        public static Order Create(
+            string tableNumber,
+            string? customerName = null,
+            Guid? tableId = null,
+            int guestCount = 1,
+            int orderNumber = 0,
+            string? notes = null)
         {
             if (string.IsNullOrWhiteSpace(tableNumber))
                 throw new DomainException("El número de mesa es obligatorio.");
 
-            return new Order(tableNumber, customerName);
+            if (guestCount <= 0)
+                throw new DomainException("La cantidad de comensales debe ser mayor a cero.");
+
+            if (orderNumber < 0)
+                throw new DomainException("El número consecutivo del pedido no puede ser negativo.");
+
+            return new Order(tableNumber, customerName, tableId, guestCount, orderNumber, notes);
         }
 
-        public void AddItem(Guid productId, int quantity, decimal unitPrice, string? notes = null)
+        public void AddItem(Guid productId, int quantity, decimal unitPrice, string? notes = null, int? plateNumber = null)
         {
             if (Status != OrderStatus.Pending && Status != OrderStatus.Preparing)
-                throw new DomainException("No se pueden agregar productos a un pedido que ya está listo o cancelado.");
+                throw new DomainException("No se pueden agregar productos a un pedido que ya está listo, entregado o cancelado.");
 
-            var item = new OrderItem(productId, quantity, unitPrice, notes);
+            var item = new OrderItem(productId, quantity, unitPrice, notes, plateNumber);
             _items.Add(item);
+        }
+
+        public void UpdateItemQuantity(Guid orderItemId, int newQuantity)
+        {
+            if (Status != OrderStatus.Pending && Status != OrderStatus.Preparing)
+                throw new DomainException("No se pueden modificar productos de un pedido que ya está listo, entregado o cancelado.");
+
+            var item = _items.FirstOrDefault(i => i.Id == orderItemId)
+                ?? throw new DomainException("El ítem del pedido no fue encontrado.");
+
+            item.UpdateQuantity(newQuantity);
+        }
+
+        public void RemoveItem(Guid orderItemId)
+        {
+            if (Status != OrderStatus.Pending && Status != OrderStatus.Preparing)
+                throw new DomainException("No se pueden eliminar productos de un pedido que ya está listo, entregado o cancelado.");
+
+            var item = _items.FirstOrDefault(i => i.Id == orderItemId)
+                ?? throw new DomainException("El ítem del pedido no fue encontrado.");
+
+            _items.Remove(item);
+        }
+
+        public void UpdateGuestCount(int guestCount)
+        {
+            if (guestCount <= 0)
+                throw new DomainException("La cantidad de comensales debe ser mayor a cero.");
+
+            GuestCount = guestCount;
+        }
+
+        public void UpdateNotes(string? notes)
+        {
+            Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
         }
 
         public decimal GetTotalAmount()
@@ -48,18 +114,55 @@ namespace ComandasApp.Domain.Entities
 
         public void ChangeStatus(OrderStatus newStatus)
         {
+            if (Status == newStatus)
+                return;
+
             if (Status == OrderStatus.Cancelled || Status == OrderStatus.Delivered)
                 throw new DomainException($"No se puede cambiar el estado de un pedido que ya está en '{Status}'.");
 
+            var isValidTransition = (Status, newStatus) switch
+            {
+                (OrderStatus.Pending, OrderStatus.Preparing) => true,
+                (OrderStatus.Pending, OrderStatus.Cancelled) => true,
+                (OrderStatus.Preparing, OrderStatus.Ready) => true,
+                (OrderStatus.Preparing, OrderStatus.Cancelled) => true,
+                (OrderStatus.Ready, OrderStatus.Delivered) => true,
+                _ => false
+            };
+
+            if (!isValidTransition)
+                throw new DomainException($"Transición de estado no permitida: de '{Status}' a '{newStatus}'.");
+
             Status = newStatus;
+            var now = DateTime.UtcNow;
+
+            switch (newStatus)
+            {
+                case OrderStatus.Preparing:
+                    StartedPreparingAt ??= now;
+                    break;
+                case OrderStatus.Ready:
+                    ReadyAt ??= now;
+                    break;
+                case OrderStatus.Delivered:
+                    DeliveredAt ??= now;
+                    break;
+                case OrderStatus.Cancelled:
+                    CancelledAt ??= now;
+                    break;
+            }
         }
 
         public void Cancel()
         {
-            if (Status == OrderStatus.Delivered)
-                throw new DomainException("No se puede cancelar un pedido que ya fue entregado.");
-                
+            if (Status == OrderStatus.Delivered || Status == OrderStatus.Ready)
+                throw new DomainException("No se puede cancelar un pedido que ya está listo o fue entregado.");
+
+            if (Status == OrderStatus.Cancelled)
+                return;
+
             Status = OrderStatus.Cancelled;
+            CancelledAt ??= DateTime.UtcNow;
         }
     }
 }
