@@ -23,5 +23,21 @@ namespace ComandasApp.GraphQL.Mutations
             await mediator.Send(new UpdateOrderStatusCommand(orderId, newStatus), cancellationToken);
             return true;
         }
+
+        public async Task<bool> AddItemsToOrder(
+            AddItemsToOrderCommand input,
+            [Service] IMediator mediator,
+            CancellationToken cancellationToken)
+        {
+            return await mediator.Send(input, cancellationToken);
+        }
+
+        public async Task<bool> CancelOrder(
+            Guid orderId,
+            [Service] IMediator mediator,
+            CancellationToken cancellationToken)
+        {
+            return await mediator.Send(new CancelOrderCommand(orderId), cancellationToken);
+        }
     }
 }

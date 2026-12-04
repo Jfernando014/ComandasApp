@@ -15,14 +15,22 @@ namespace ComandasApp.Services
 
         public async Task NotifyOrderCreatedAsync(Guid orderId, string tableNumber)
         {
-            // Emite un evento a todos los clientes conectados indicando que hay una nueva orden
             await _hubContext.Clients.All.SendAsync("OrderCreated", orderId, tableNumber);
         }
 
         public async Task NotifyOrderStatusChangedAsync(Guid orderId, string newStatus)
         {
-            // Emite un evento a todos indicando que el estado de una orden cambió (ej. de Pendiente a Preparando)
             await _hubContext.Clients.All.SendAsync("OrderStatusChanged", orderId, newStatus);
+        }
+
+        public async Task NotifyOrderUpdatedAsync(Guid orderId, string tableNumber)
+        {
+            await _hubContext.Clients.All.SendAsync("OrderUpdated", orderId, tableNumber);
+        }
+
+        public async Task NotifyDailyMenuUpdatedAsync(DateOnly date)
+        {
+            await _hubContext.Clients.All.SendAsync("DailyMenuUpdated", date.ToString("yyyy-MM-dd"));
         }
     }
 }

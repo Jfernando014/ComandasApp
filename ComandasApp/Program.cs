@@ -1,10 +1,15 @@
 using ComandasApp.Application;
 using ComandasApp.Application.Interfaces.Services;
+using ComandasApp.Endpoints;
+using ComandasApp.GraphQL.Errors;
 using ComandasApp.GraphQL.Mutations;
 using ComandasApp.GraphQL.Queries;
 using ComandasApp.Hubs;
 using ComandasApp.Infrastructure;
+using ComandasApp.Infrastructure.Persistence;
+using ComandasApp.Infrastructure.Persistence.Seed;
 using ComandasApp.Services;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -20,7 +25,12 @@ builder.Services.AddScoped<IOrderNotificationService, OrderNotificationService>(
 builder.Services
     .AddGraphQLServer()
     .AddQueryType<OrderQuery>()
+    .AddTypeExtension<MenuQuery>()
+    .AddTypeExtension<TableQuery>()
     .AddMutationType<OrderMutation>()
+    .AddTypeExtension<MenuMutation>()
+    .AddTypeExtension<TableMutation>()
+    .AddErrorFilter<DomainErrorFilter>()
     .AddSorting();
 
 // Configuración de CORS
@@ -55,26 +65,31 @@ app.UseStaticFiles();
 
 app.UseRouting();
 
-// Mapeo de Endpoints (GraphQL y SignalR)
+// Mapeo de Endpoints (GraphQL, REST Menú del Día / WhatsApp y SignalR)
 app.MapGraphQL();
+app.MapDailyMenuEndpoints();
 app.MapHub<OrderHub>("/orderhub");
 
 // Fallback para SPA Blazor WebAssembly
 app.MapFallbackToFile("index.html");
 
-// --- Seed de prueba para el MVP ---
+// Inicialización de BD y Seed formal de categorías, mesas y menú del día
 using (var scope = app.Services.CreateScope())
 {
-    var context = scope.ServiceProvider.GetRequiredService<ComandasApp.Infrastructure.Persistence.ComandasDbContext>();
-    try 
+    var context = scope.ServiceProvider.GetRequiredService<ComandasDbContext>();
+    var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("DbInitializer");
+    try
     {
-        Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRaw(
-            context.Database, 
-            "INSERT INTO \"Products\" (\"Id\", \"Name\", \"Description\", \"Price\", \"IsAvailable\") VALUES ('00000000-0000-0000-0000-000000000000', 'Hamburguesa Clásica', 'Deliciosa', 15.5, true) ON CONFLICT DO NOTHING;"
-        );
+        if (app.Environment.IsDevelopment())
+        {
+            await context.Database.MigrateAsync();
+        }
+        await ComandasDbSeeder.SeedAsync(context);
     }
-    catch { /* Ignorar si aún no hay tablas creadas */ }
+    catch (Exception ex)
+    {
+        logger.LogWarning(ex, "No se pudo migrar o inicializar la base de datos al arranque. Verifica que PostgreSQL esté activo.");
+    }
 }
-// ----------------------------------
 
 app.Run();
