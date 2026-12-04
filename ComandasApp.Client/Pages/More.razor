@@ -1,5 +1,6 @@
 @page "/more"
 @layout ComandasApp.Client.Layout.EmptyLayout
+@inject NavigationManager Navigation
 
 <PageTitle>Más - ComandasApp</PageTitle>
 
@@ -33,6 +34,18 @@
 
         <!-- Menu List -->
         <div class="bg-surface-container-lowest rounded-3xl shadow-sm border border-surface-variant overflow-hidden">
+            <button @onclick='() => Navigation.NavigateTo("/menu-admin")' class="w-full flex items-center justify-between p-5 border-b border-surface-variant/50 hover:bg-surface-container-high transition-colors active:bg-surface-container-highest">
+                <div class="flex items-center gap-4">
+                    <div class="w-10 h-10 rounded-full bg-secondary-container flex items-center justify-center text-primary">
+                        <span class="material-symbols-outlined text-[20px]">restaurant_menu</span>
+                    </div>
+                    <div class="text-left">
+                        <span class="font-medium text-[16px] text-on-surface block">Menú del Día</span>
+                        <span class="text-[12px] text-on-surface-variant">Actualizar platos y WhatsApp</span>
+                    </div>
+                </div>
+                <span class="material-symbols-outlined text-on-surface-variant text-[20px]">chevron_right</span>
+            </button>
             <button class="w-full flex items-center justify-between p-5 border-b border-surface-variant/50 hover:bg-surface-container-high transition-colors active:bg-surface-container-highest">
                 <div class="flex items-center gap-4">
                     <div class="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant">
