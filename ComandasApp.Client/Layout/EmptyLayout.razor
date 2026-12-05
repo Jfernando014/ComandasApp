@@ -4,8 +4,8 @@
 
 @Body
 
-<!-- BottomNavBar (Mobile Only) global -->
-<nav class="bg-surface text-primary font-label-sm text-label-sm fixed bottom-0 w-full rounded-t-xl z-50 shadow-[0px_-4px_20px_rgba(0,0,0,0.04)] fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-4 py-3 pb-safe md:hidden">
+<!-- BottomNavBar (Mobile) -->
+<nav class="bg-surface text-primary font-label-sm text-label-sm fixed bottom-0 left-0 w-full rounded-t-xl z-50 shadow-[0px_-4px_20px_rgba(0,0,0,0.06)] border-t border-surface-variant/60 flex justify-around items-center px-4 py-2.5 pb-safe md:hidden">
     <button @onclick='() => NavigationManager.NavigateTo("/kitchen")' class="flex flex-col items-center justify-center px-6 py-2 hover:bg-surface-container-high active:scale-90 transition-transform @(IsActive("/kitchen") ? "bg-secondary-container text-on-secondary-container rounded-full" : "text-on-secondary-fixed-variant")">
         <span class="material-symbols-outlined" data-icon="receipt_long">receipt_long</span>
         <span class="mt-1">Pedidos</span>
@@ -14,9 +14,33 @@
         <span class="material-symbols-outlined" data-icon="table_restaurant">table_restaurant</span>
         <span class="mt-1">Mesas</span>
     </button>
-    <button @onclick='() => NavigationManager.NavigateTo("/more")' class="flex flex-col items-center justify-center px-6 py-2 hover:bg-surface-container-high active:scale-90 transition-transform @(IsActive("/more") ? "bg-secondary-container text-on-secondary-container rounded-full" : "text-on-secondary-fixed-variant")">
+    <button @onclick='() => NavigationManager.NavigateTo("/more")' class="flex flex-col items-center justify-center px-6 py-2 hover:bg-surface-container-high active:scale-90 transition-transform @(IsActive("/more") || IsActive("/menu-admin") ? "bg-secondary-container text-on-secondary-container rounded-full" : "text-on-secondary-fixed-variant")">
         <span class="material-symbols-outlined" data-icon="menu">menu</span>
         <span class="mt-1">Más</span>
+    </button>
+</nav>
+
+<!-- Floating Navigation Dock (Tablet / Desktop) -->
+<nav class="hidden md:flex fixed bottom-4 left-1/2 -translate-x-1/2 z-50 bg-surface-container-lowest/95 backdrop-blur-md border border-surface-variant rounded-full shadow-[0px_8px_30px_rgba(0,0,0,0.10)] px-2 py-1.5 items-center gap-1">
+    <button @onclick='() => NavigationManager.NavigateTo("/")'
+            class="flex items-center gap-2 px-4 py-2 rounded-full text-[13px] font-semibold transition-all active:scale-95 @(IsActive("/") ? "bg-primary text-on-primary shadow-sm" : "text-on-surface-variant hover:bg-surface-container-low")">
+        <span class="material-symbols-outlined text-[19px]">table_restaurant</span>
+        <span>Mesas</span>
+    </button>
+    <button @onclick='() => NavigationManager.NavigateTo("/kitchen")'
+            class="flex items-center gap-2 px-4 py-2 rounded-full text-[13px] font-semibold transition-all active:scale-95 @(IsActive("/kitchen") ? "bg-primary text-on-primary shadow-sm" : "text-on-surface-variant hover:bg-surface-container-low")">
+        <span class="material-symbols-outlined text-[19px]">receipt_long</span>
+        <span>Pedidos</span>
+    </button>
+    <button @onclick='() => NavigationManager.NavigateTo("/menu-admin")'
+            class="flex items-center gap-2 px-4 py-2 rounded-full text-[13px] font-semibold transition-all active:scale-95 @(IsActive("/menu-admin") ? "bg-primary text-on-primary shadow-sm" : "text-on-surface-variant hover:bg-surface-container-low")">
+        <span class="material-symbols-outlined text-[19px]">restaurant_menu</span>
+        <span>Menú Hoy</span>
+    </button>
+    <button @onclick='() => NavigationManager.NavigateTo("/more")'
+            class="flex items-center gap-2 px-4 py-2 rounded-full text-[13px] font-semibold transition-all active:scale-95 @(IsActive("/more") ? "bg-primary text-on-primary shadow-sm" : "text-on-surface-variant hover:bg-surface-container-low")">
+        <span class="material-symbols-outlined text-[19px]">menu</span>
+        <span>Más</span>
     </button>
 </nav>
 
@@ -37,7 +61,7 @@
         if (href == "/") return string.IsNullOrEmpty(relativePath);
         return relativePath.StartsWith(href.TrimStart('/'), StringComparison.OrdinalIgnoreCase);
     }
-    
+
     public void Dispose()
     {
         NavigationManager.LocationChanged -= HandleLocationChanged;
