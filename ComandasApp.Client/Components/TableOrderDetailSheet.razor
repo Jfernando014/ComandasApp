@@ -1,0 +1,376 @@
+@using System.Globalization
+@inject ComandasApiService Api
+
+<!-- Blurred Backdrop -->
+<div class="fixed inset-0 z-[60] bg-on-surface/40 backdrop-blur-sm transition-opacity" @onclick="HandleClose"></div>
+
+<!-- Bottom Sheet / Modal Container -->
+<div class="fixed bottom-0 left-0 w-full z-[70] bg-surface-container-lowest rounded-t-[1.5rem] shadow-[0px_-10px_40px_rgba(0,0,0,0.18)] flex flex-col max-h-[90vh] md:max-w-lg md:left-1/2 md:-translate-x-1/2 md:rounded-2xl md:bottom-auto md:top-1/2 md:-translate-y-1/2">
+    <!-- Drag Handle (Mobile) -->
+    <div class="w-full flex justify-center pt-3 pb-1 md:hidden">
+        <div class="w-12 h-1.5 bg-outline-variant rounded-full opacity-50"></div>
+    </div>
+
+    <!-- Header -->
+    <div class="px-6 pt-4 pb-3 flex items-center justify-between bg-surface-container-lowest">
+        <div class="flex flex-col">
+            <div class="flex items-center gap-2">
+                <span class="text-outline text-[11px] font-semibold uppercase tracking-wider">Detalle de mesa</span>
+                @if (order != null && order.OrderNumber > 0)
+                {
+                    <span class="text-[11px] font-bold text-primary">#@order.OrderNumber</span>
+                }
+            </div>
+            <div class="flex items-center gap-2.5 mt-0.5">
+                <h2 class="font-headline-md text-[22px] font-bold text-on-surface leading-tight">
+                    Mesa @Table.Number
+                </h2>
+                <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full @GetStatusBadgeClass(order?.Status ?? Table.Status)">
+                    @GetStatusLabel(order?.Status ?? Table.Status)
+                </span>
+            </div>
+        </div>
+        <button @onclick="HandleClose"
+                aria-label="Cerrar"
+                class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-surface-container-low transition-colors text-on-surface-variant">
+            <span class="material-symbols-outlined">close</span>
+        </button>
+    </div>
+    <div class="w-full h-[1px] bg-surface-variant"></div>
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="mx-6 mt-3 rounded-xl px-3.5 py-2.5 bg-error-container text-on-error-container text-[13px] font-medium flex items-center gap-2">
+            <span class="material-symbols-outlined text-[18px]">error</span>
+            <span>@errorMessage</span>
+        </div>
+    }
+
+    <!-- Body -->
+    <div class="flex-1 overflow-y-auto no-scrollbar px-6 py-4 space-y-4">
+        @if (isLoading)
+        {
+            <div class="py-12 flex flex-col items-center justify-center gap-2 opacity-60">
+                <span class="material-symbols-outlined text-[36px] animate-spin text-primary">sync</span>
+                <p class="text-[14px]">Cargando comanda...</p>
+            </div>
+        }
+        else if (order is null)
+        {
+            <div class="py-10 text-center space-y-2 opacity-70">
+                <span class="material-symbols-outlined text-[40px]">receipt_long</span>
+                <p class="text-[14px]">No se encontró una comanda activa para esta mesa.</p>
+            </div>
+        }
+        else
+        {
+            <!-- KPI Row -->
+            <div class="grid grid-cols-3 gap-2.5">
+                <div class="bg-surface-container-low rounded-2xl p-3 text-center border border-surface-variant/60">
+                    <span class="text-[11px] font-semibold text-outline uppercase block">Comensales</span>
+                    <span class="font-headline text-[17px] font-bold text-on-surface">@order.GuestCount Pax</span>
+                </div>
+                <div class="bg-surface-container-low rounded-2xl p-3 text-center border border-surface-variant/60">
+                    <span class="text-[11px] font-semibold text-outline uppercase block">Tiempo</span>
+                    <span class="font-headline text-[17px] font-bold text-on-surface">@GetElapsedMinutes(order.CreatedAt)m</span>
+                </div>
+                <div class="bg-secondary-container/60 rounded-2xl p-3 text-center border border-primary/20">
+                    <span class="text-[11px] font-semibold text-primary uppercase block">Total</span>
+                    <span class="font-headline text-[17px] font-bold text-primary">@FormatCop(order.TotalAmount)</span>
+                </div>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(order.Notes))
+            {
+                <div class="rounded-2xl bg-surface-container px-4 py-3 flex items-start gap-2.5 text-[13px] text-on-surface-variant">
+                    <span class="material-symbols-outlined text-[18px] text-primary shrink-0 mt-0.5">notes</span>
+                    <span><strong>Nota mesa:</strong> @order.Notes</span>
+                </div>
+            }
+
+            <!-- Platos agrupados por PlateNumber -->
+            <div class="space-y-3">
+                @{
+                    var groupedPlates = order.Items
+                        .Where(i => i.PlateNumber.HasValue)
+                        .GroupBy(i => i.PlateNumber!.Value)
+                        .OrderBy(g => g.Key)
+                        .ToList();
+
+                    var ungroupedItems = order.Items
+                        .Where(i => !i.PlateNumber.HasValue)
+                        .ToList();
+                }
+
+                @foreach (var plateGroup in groupedPlates)
+                {
+                    var plateTotal = plateGroup.Sum(i => i.Quantity * i.UnitPrice);
+                    <div class="rounded-2xl border border-surface-variant bg-surface-bright p-4 space-y-2.5">
+                        <div class="flex items-center justify-between border-b border-surface-variant/60 pb-2">
+                            <span class="text-[12px] font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+                                <span class="material-symbols-outlined text-[16px]">restaurant</span>
+                                Plato #@plateGroup.Key
+                            </span>
+                            <span class="text-[13px] font-bold text-on-surface">@FormatCop(plateTotal)</span>
+                        </div>
+
+                        <div class="space-y-1.5">
+                            @foreach (var item in plateGroup)
+                            {
+                                <div class="flex items-start justify-between gap-2 text-[14px]">
+                                    <div class="min-w-0">
+                                        <span class="font-semibold text-on-surface-variant mr-1">@(item.Quantity)x</span>
+                                        <span class="text-on-surface font-medium">@item.ProductName</span>
+                                        @if (!string.IsNullOrWhiteSpace(item.CategoryName))
+                                        {
+                                            <span class="text-[11px] text-outline ml-1">(@item.CategoryName)</span>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(item.Notes))
+                                        {
+                                            <p class="text-[12px] text-tertiary italic pl-5">@item.Notes</p>
+                                        }
+                                    </div>
+                                    @if (item.UnitPrice > 0)
+                                    {
+                                        <span class="text-[13px] font-medium text-on-surface-variant shrink-0">
+                                            @FormatCop(item.UnitPrice * item.Quantity)
+                                        </span>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+
+                @if (ungroupedItems.Count > 0)
+                {
+                    <div class="rounded-2xl border border-surface-variant bg-surface-bright p-4 space-y-2">
+                        <span class="text-[12px] font-bold uppercase tracking-wider text-on-surface-variant block border-b border-surface-variant/60 pb-2">
+                            Ítems del pedido
+                        </span>
+                        @foreach (var item in ungroupedItems)
+                        {
+                            <div class="flex items-start justify-between gap-2 text-[14px]">
+                                <div>
+                                    <span class="font-semibold text-on-surface-variant mr-1">@(item.Quantity)x</span>
+                                    <span class="text-on-surface">@item.ProductName</span>
+                                    @if (!string.IsNullOrWhiteSpace(item.Notes))
+                                    {
+                                        <p class="text-[12px] text-outline italic pl-5">@item.Notes</p>
+                                    }
+                                </div>
+                                <span class="text-[13px] font-medium text-on-surface">@FormatCop(item.UnitPrice * item.Quantity)</span>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </div>
+
+    <!-- Footer Actions -->
+    @if (order != null)
+    {
+        var normalizedStatus = order.Status.ToUpperInvariant();
+        var canModify = normalizedStatus is "PENDING" or "PREPARING";
+        var isReady = normalizedStatus == "READY";
+
+        <div class="p-4 bg-surface-container-lowest border-t border-surface-variant md:rounded-b-2xl z-20 pb-safe space-y-2.5">
+            @if (confirmingCancel)
+            {
+                <div class="rounded-xl bg-error-container/60 p-3 flex items-center justify-between gap-2">
+                    <span class="text-[13px] font-semibold text-on-error-container">¿Cancelar esta comanda?</span>
+                    <div class="flex items-center gap-2">
+                        <button @onclick="() => confirmingCancel = false"
+                                disabled="@isProcessing"
+                                class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface text-[13px] font-semibold">
+                            Volver
+                        </button>
+                        <button @onclick="ConfirmCancelOrder"
+                                disabled="@isProcessing"
+                                class="px-3.5 py-1.5 rounded-lg bg-error text-on-error text-[13px] font-semibold active:scale-95">
+                            @(isProcessing ? "Cancelando..." : "Sí, cancelar")
+                        </button>
+                    </div>
+                </div>
+            }
+            else if (isReady)
+            {
+                <button @onclick="MarkAsDelivered"
+                        disabled="@isProcessing"
+                        class="w-full bg-primary text-on-primary font-headline text-[15px] font-semibold py-3.5 rounded-xl flex items-center justify-center gap-2 shadow-sm hover:bg-primary-container active:scale-[0.98] transition-all disabled:opacity-50">
+                    <span class="material-symbols-outlined text-[20px]">check_circle</span>
+                    <span>@(isProcessing ? "Actualizando..." : "Marcar Entregado y Liberar Mesa")</span>
+                </button>
+            }
+            else if (canModify)
+            {
+                <div class="flex gap-2.5">
+                    <button @onclick="() => confirmingCancel = true"
+                            disabled="@isProcessing"
+                            class="px-4 py-3 rounded-xl border border-error/40 text-error font-semibold text-[14px] hover:bg-error-container/30 active:scale-95 transition-all">
+                        Cancelar
+                    </button>
+                    <button @onclick="RequestAddPlates"
+                            disabled="@isProcessing"
+                            class="flex-1 bg-primary text-on-primary font-headline text-[15px] font-semibold py-3 rounded-xl flex items-center justify-center gap-2 shadow-sm hover:bg-primary-container active:scale-[0.98] transition-all">
+                        <span class="material-symbols-outlined text-[20px]">add_circle</span>
+                        <span>Agregar platos</span>
+                    </button>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly CultureInfo EsCoCulture = new("es-CO");
+
+    [Parameter, EditorRequired] public TableDto Table { get; set; } = default!;
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<(Guid OrderId, int NextPlateNumber)> OnRequestAddPlates { get; set; }
+    [Parameter] public EventCallback<string> OnOrderChanged { get; set; }
+
+    private OrderDto? order;
+    private Guid? loadedOrderId;
+    private bool isLoading = true;
+    private bool isProcessing;
+    private bool confirmingCancel;
+    private string? errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Table.ActiveOrderId.HasValue && Table.ActiveOrderId != loadedOrderId)
+        {
+            await LoadOrderAsync(Table.ActiveOrderId.Value);
+        }
+        else if (!Table.ActiveOrderId.HasValue)
+        {
+            order = null;
+            loadedOrderId = null;
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadOrderAsync(Guid orderId)
+    {
+        isLoading = true;
+        errorMessage = null;
+        try
+        {
+            order = await Api.GetOrderByIdAsync(orderId);
+            loadedOrderId = orderId;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error cargando detalle: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task RequestAddPlates()
+    {
+        if (order is null)
+            return;
+
+        var maxPlate = order.Items
+            .Where(i => i.PlateNumber.HasValue)
+            .Select(i => i.PlateNumber!.Value)
+            .DefaultIfEmpty(0)
+            .Max();
+
+        await OnRequestAddPlates.InvokeAsync((order.Id, maxPlate + 1));
+    }
+
+    private async Task MarkAsDelivered()
+    {
+        if (order is null)
+            return;
+
+        isProcessing = true;
+        errorMessage = null;
+        try
+        {
+            await Api.UpdateOrderStatusAsync(order.Id, "DELIVERED");
+            await OnOrderChanged.InvokeAsync($"Mesa {Table.Number} marcada como entregada y liberada.");
+        }
+        catch (GraphQlClientException ex)
+        {
+            errorMessage = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"No se pudo marcar como entregada: {ex.Message}";
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+
+    private async Task ConfirmCancelOrder()
+    {
+        if (order is null)
+            return;
+
+        isProcessing = true;
+        errorMessage = null;
+        try
+        {
+            await Api.CancelOrderAsync(order.Id);
+            await OnOrderChanged.InvokeAsync($"Comanda de Mesa {Table.Number} cancelada.");
+        }
+        catch (GraphQlClientException ex)
+        {
+            errorMessage = ex.Message;
+            confirmingCancel = false;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"No se pudo cancelar el pedido: {ex.Message}";
+            confirmingCancel = false;
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+
+    private async Task HandleClose()
+    {
+        if (!isProcessing)
+            await OnClose.InvokeAsync();
+    }
+
+    private static int GetElapsedMinutes(DateTime createdAt) =>
+        Math.Max(0, (int)(DateTime.UtcNow - createdAt.ToUniversalTime()).TotalMinutes);
+
+    private static string GetStatusLabel(string status) => status.ToUpperInvariant() switch
+    {
+        "PENDING" or "PIDIENDO" => "Pidiendo",
+        "PREPARING" or "ESPERA" => "En cocina",
+        "READY" or "LISTO" => "Listo",
+        "DEMORA" => "Demora",
+        "DELIVERED" => "Entregado",
+        "CANCELLED" => "Cancelado",
+        _ => status
+    };
+
+    private static string GetStatusBadgeClass(string status) => status.ToUpperInvariant() switch
+    {
+        "READY" or "LISTO" => "bg-primary text-on-primary",
+        "PREPARING" or "ESPERA" => "bg-orange-500/15 text-orange-700",
+        "DEMORA" => "bg-error text-on-error",
+        "PENDING" or "PIDIENDO" => "bg-secondary-container text-on-secondary-container",
+        _ => "bg-surface-container text-on-surface-variant"
+    };
+
+    private static string FormatCop(decimal amount)
+    {
+        var rounded = Math.Round(amount, 0, MidpointRounding.AwayFromZero);
+        return "$" + rounded.ToString("N0", EsCoCulture);
+    }
+}
