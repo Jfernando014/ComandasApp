@@ -1,0 +1,322 @@
+using System.Net;
+using System.Net.Http.Json;
+using ComandasApp.Contracts.Menu;
+using ComandasApp.Contracts.Orders;
+using ComandasApp.Contracts.Tables;
+
+namespace ComandasApp.Client.Services
+{
+    public record CreateOrderItemRequest(
+        Guid ProductId,
+        int Quantity,
+        string? Notes = null,
+        int? PlateNumber = null);
+
+    public record CreateOrderRequest(
+        string TableNumber,
+        string? CustomerName,
+        List<CreateOrderItemRequest> Items,
+        Guid? TableId = null,
+        int GuestCount = 1,
+        string? Notes = null);
+
+    public class ComandasApiService
+    {
+        private readonly GraphQlClientService _graphQl;
+        private readonly HttpClient _http;
+
+        public ComandasApiService(GraphQlClientService graphQl, HttpClient http)
+        {
+            _graphQl = graphQl;
+            _http = http;
+        }
+
+        public async Task<List<TableDto>> GetTablesAsync(
+            bool onlyActive = true,
+            CancellationToken cancellationToken = default)
+        {
+            const string query = """
+                query GetTables($onlyActive: Boolean!) {
+                  tables(onlyActive: $onlyActive) {
+                    id
+                    number
+                    code
+                    capacity
+                    isActive
+                    status
+                    activeOrderId
+                    activeOrderNumber
+                    guestCount
+                    itemCount
+                    totalAmount
+                    orderCreatedAt
+                  }
+                }
+                """;
+
+            var data = await _graphQl.SendAsync<TablesQueryResponse>(
+                query,
+                new { onlyActive },
+                cancellationToken);
+
+            return data.Tables ?? new List<TableDto>();
+        }
+
+        public async Task<DailyMenuDto?> GetTodayMenuAsync(CancellationToken cancellationToken = default)
+        {
+            using var response = await _http.GetAsync("/api/daily-menu/today", cancellationToken);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+                return null;
+
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<DailyMenuDto>(cancellationToken: cancellationToken);
+        }
+
+        public async Task<OrderDto?> GetOrderByIdAsync(Guid orderId, CancellationToken cancellationToken = default)
+        {
+            const string query = """
+                query GetOrderById($id: UUID!) {
+                  orderById(id: $id) {
+                    id
+                    orderNumber
+                    tableId
+                    tableNumber
+                    customerName
+                    guestCount
+                    notes
+                    status
+                    createdAt
+                    startedPreparingAt
+                    readyAt
+                    totalAmount
+                    items {
+                      id
+                      productId
+                      quantity
+                      unitPrice
+                      notes
+                      plateNumber
+                      product {
+                        name
+                        category {
+                          name
+                        }
+                      }
+                    }
+                  }
+                }
+                """;
+
+            var data = await _graphQl.SendAsync<OrderByIdQueryResponse>(
+                query,
+                new { id = orderId },
+                cancellationToken);
+
+            var raw = data.OrderById;
+            if (raw is null)
+                return null;
+
+            return new OrderDto
+            {
+                Id = raw.Id,
+                OrderNumber = raw.OrderNumber,
+                TableId = raw.TableId,
+                TableNumber = raw.TableNumber,
+                CustomerName = raw.CustomerName,
+                GuestCount = raw.GuestCount,
+                Notes = raw.Notes,
+                Status = raw.Status,
+                TotalAmount = raw.TotalAmount,
+                CreatedAt = raw.CreatedAt,
+                StartedPreparingAt = raw.StartedPreparingAt,
+                ReadyAt = raw.ReadyAt,
+                Items = raw.Items?.Select(i => new OrderItemDto
+                {
+                    Id = i.Id,
+                    ProductId = i.ProductId,
+                    ProductName = i.Product?.Name ?? "Producto",
+                    CategoryName = i.Product?.Category?.Name,
+                    Quantity = i.Quantity,
+                    UnitPrice = i.UnitPrice,
+                    Notes = i.Notes,
+                    PlateNumber = i.PlateNumber
+                }).ToList() ?? new List<OrderItemDto>()
+            };
+        }
+
+        public async Task<Guid> CreateOrderAsync(
+            CreateOrderRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            const string mutation = """
+                mutation CreateOrder($input: CreateOrderCommandInput!) {
+                  createOrder(input: $input)
+                }
+                """;
+
+            var input = new
+            {
+                tableNumber = request.TableNumber,
+                customerName = request.CustomerName,
+                tableId = request.TableId,
+                guestCount = request.GuestCount,
+                notes = request.Notes,
+                items = request.Items.Select(i => new
+                {
+                    productId = i.ProductId,
+                    quantity = i.Quantity,
+                    unitPrice = (decimal?)null,
+                    notes = i.Notes,
+                    plateNumber = i.PlateNumber
+                }).ToList()
+            };
+
+            var data = await _graphQl.SendAsync<CreateOrderMutationResponse>(
+                mutation,
+                new { input },
+                cancellationToken);
+
+            return data.CreateOrder;
+        }
+
+        public async Task<bool> AddItemsToOrderAsync(
+            Guid orderId,
+            List<CreateOrderItemRequest> items,
+            int? additionalGuests = null,
+            CancellationToken cancellationToken = default)
+        {
+            const string mutation = """
+                mutation AddItemsToOrder($input: AddItemsToOrderCommandInput!) {
+                  addItemsToOrder(input: $input)
+                }
+                """;
+
+            var input = new
+            {
+                orderId,
+                additionalGuests,
+                items = items.Select(i => new
+                {
+                    productId = i.ProductId,
+                    quantity = i.Quantity,
+                    unitPrice = (decimal?)null,
+                    notes = i.Notes,
+                    plateNumber = i.PlateNumber
+                }).ToList()
+            };
+
+            var data = await _graphQl.SendAsync<AddItemsMutationResponse>(
+                mutation,
+                new { input },
+                cancellationToken);
+
+            return data.AddItemsToOrder;
+        }
+
+        public async Task<bool> UpdateOrderStatusAsync(
+            Guid orderId,
+            string graphqlStatus,
+            CancellationToken cancellationToken = default)
+        {
+            const string mutation = """
+                mutation UpdateOrderStatus($orderId: UUID!, $newStatus: OrderStatus!) {
+                  updateOrderStatus(orderId: $orderId, newStatus: $newStatus)
+                }
+                """;
+
+            var data = await _graphQl.SendAsync<UpdateStatusMutationResponse>(
+                mutation,
+                new { orderId, newStatus = graphqlStatus },
+                cancellationToken);
+
+            return data.UpdateOrderStatus;
+        }
+
+        public async Task<bool> CancelOrderAsync(
+            Guid orderId,
+            CancellationToken cancellationToken = default)
+        {
+            const string mutation = """
+                mutation CancelOrder($orderId: UUID!) {
+                  cancelOrder(orderId: $orderId)
+                }
+                """;
+
+            var data = await _graphQl.SendAsync<CancelOrderMutationResponse>(
+                mutation,
+                new { orderId },
+                cancellationToken);
+
+            return data.CancelOrder;
+        }
+
+        private class TablesQueryResponse
+        {
+            public List<TableDto>? Tables { get; set; }
+        }
+
+        private class OrderByIdQueryResponse
+        {
+            public RawOrder? OrderById { get; set; }
+        }
+
+        private class RawOrder
+        {
+            public Guid Id { get; set; }
+            public int OrderNumber { get; set; }
+            public Guid? TableId { get; set; }
+            public string TableNumber { get; set; } = string.Empty;
+            public string? CustomerName { get; set; }
+            public int GuestCount { get; set; }
+            public string? Notes { get; set; }
+            public string Status { get; set; } = string.Empty;
+            public decimal TotalAmount { get; set; }
+            public DateTime CreatedAt { get; set; }
+            public DateTime? StartedPreparingAt { get; set; }
+            public DateTime? ReadyAt { get; set; }
+            public List<RawOrderItem>? Items { get; set; }
+        }
+
+        private class RawOrderItem
+        {
+            public Guid Id { get; set; }
+            public Guid ProductId { get; set; }
+            public int Quantity { get; set; }
+            public decimal UnitPrice { get; set; }
+            public string? Notes { get; set; }
+            public int? PlateNumber { get; set; }
+            public RawProduct? Product { get; set; }
+        }
+
+        private class RawProduct
+        {
+            public string Name { get; set; } = string.Empty;
+            public RawCategory? Category { get; set; }
+        }
+
+        private class RawCategory
+        {
+            public string Name { get; set; } = string.Empty;
+        }
+
+        private class CreateOrderMutationResponse
+        {
+            public Guid CreateOrder { get; set; }
+        }
+
+        private class AddItemsMutationResponse
+        {
+            public bool AddItemsToOrder { get; set; }
+        }
+
+        private class UpdateStatusMutationResponse
+        {
+            public bool UpdateOrderStatus { get; set; }
+        }
+
+        private class CancelOrderMutationResponse
+        {
+            public bool CancelOrder { get; set; }
+        }
+    }
+}

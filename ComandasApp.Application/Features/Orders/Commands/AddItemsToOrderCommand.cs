@@ -6,7 +6,10 @@ using MediatR;
 
 namespace ComandasApp.Application.Features.Orders.Commands
 {
-    public record AddItemsToOrderCommand(Guid OrderId, List<CreateOrderItemInput> Items) : IRequest<bool>;
+    public record AddItemsToOrderCommand(
+        Guid OrderId,
+        List<CreateOrderItemInput> Items,
+        int? AdditionalGuests = null) : IRequest<bool>;
 
     public class AddItemsToOrderCommandHandler : IRequestHandler<AddItemsToOrderCommand, bool>
     {
@@ -57,6 +60,11 @@ namespace ComandasApp.Application.Features.Orders.Commands
                     : product.Price;
 
                 order.AddItem(item.ProductId, item.Quantity, authoritativeUnitPrice, item.Notes, item.PlateNumber);
+            }
+
+            if (request.AdditionalGuests is > 0)
+            {
+                order.UpdateGuestCount(order.GuestCount + request.AdditionalGuests.Value);
             }
 
             await _orderRepository.UpdateAsync(order, cancellationToken);

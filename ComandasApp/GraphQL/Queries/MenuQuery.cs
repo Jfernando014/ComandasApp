@@ -26,17 +26,17 @@ namespace ComandasApp.GraphQL.Queries
         }
 
         public async Task<List<MenuCategoryDto>> GetMenuCategories(
-            bool onlyActive,
             [Service] IMediator mediator,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            bool onlyActive = true)
         {
             return await mediator.Send(new GetMenuCategoriesQuery(onlyActive), cancellationToken);
         }
 
         public async Task<List<ProductDto>> GetProducts(
-            bool onlyAvailable,
             [Service] IMediator mediator,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            bool onlyAvailable = false)
         {
             return await mediator.Send(new GetProductsQuery(onlyAvailable), cancellationToken);
         }

@@ -9,9 +9,9 @@ namespace ComandasApp.GraphQL.Queries
     public class TableQuery
     {
         public async Task<List<TableDto>> GetTables(
-            bool onlyActive,
             [Service] IMediator mediator,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            bool onlyActive = true)
         {
             return await mediator.Send(new GetTablesQuery(onlyActive), cancellationToken);
         }
