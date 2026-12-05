@@ -1,285 +1,585 @@
 @page "/"
 @layout ComandasApp.Client.Layout.EmptyLayout
-@inject HttpClient Http
+@using System.Globalization
+@inject ComandasApiService Api
+@inject OrderRealtimeService Realtime
 @inject NavigationManager Navigation
+@implements IDisposable
 
-<PageTitle>ComandasApp</PageTitle>
+<PageTitle>Mesas - ComandasApp</PageTitle>
 
 <style>
-    /* Custom Utilities to supplement config */
-    .rounded-t-super { border-top-left-radius: 1.5rem; border-top-right-radius: 1.5rem; }
-    .text-body-lg { font-size: 18px; line-height: 1.6; }
-    .text-body-md { font-size: 16px; line-height: 1.6; }
-    .text-body-sm { font-size: 14px; line-height: 1.4; }
-    .text-headline-md { font-size: 24px; line-height: 1.4; }
-    
-    /* Hide scrollbar for clean UI */
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 </style>
 
-<div class="min-h-screen flex flex-col pb-[80px] md:pb-0">
+<div class="min-h-screen flex flex-col bg-surface pb-32 md:pb-12">
     <!-- TopAppBar -->
-    <header class="w-full top-0 sticky bg-surface shadow-sm flex justify-between items-center px-container-padding py-unit w-full max-w-full z-40">
-        <div class="flex items-center gap-4">
-            <div class="w-10 h-10 rounded-full bg-surface-variant overflow-hidden border border-outline-variant flex items-center justify-center text-on-surface-variant">
-                <span class="material-symbols-outlined" data-icon="person">person</span>
+    <header class="w-full top-0 sticky bg-surface-container-lowest/95 backdrop-blur-sm shadow-sm flex justify-between items-center px-4 md:px-6 py-3 z-40 border-b border-surface-variant/70">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-full bg-secondary-container border border-primary/20 flex items-center justify-center text-primary">
+                <span class="material-symbols-outlined">table_restaurant</span>
             </div>
             <div>
-                <h1 class="font-headline-md text-headline-md font-bold text-primary tracking-tight">ComandasApp</h1>
+                <h1 class="font-headline-md text-[20px] font-bold text-primary tracking-tight leading-none">ComandasApp</h1>
+                <div class="flex items-center gap-1.5 mt-1">
+                    <span class="w-2 h-2 rounded-full @(Realtime.IsConnected ? "bg-emerald-500" : "bg-amber-400 animate-pulse")"></span>
+                    <span class="text-[11px] font-medium text-on-surface-variant">
+                        @(Realtime.IsConnected ? "En vivo" : "Conectando...")
+                    </span>
+                </div>
             </div>
         </div>
-        <button aria-label="Search" class="text-primary hover:bg-surface-container-low transition-colors active:scale-95 duration-150 p-2 rounded-full flex items-center justify-center">
-            <span class="material-symbols-outlined" data-icon="search">settings</span>
-        </button>
+
+        <div class="flex items-center gap-1.5">
+            <button @onclick="RecargarTodoAsync"
+                    aria-label="Actualizar"
+                    title="Actualizar mesas"
+                    class="text-on-surface-variant hover:bg-surface-container-low active:scale-95 transition-all p-2 rounded-full flex items-center justify-center">
+                <span class="material-symbols-outlined text-[22px] @(isRefreshing ? "animate-spin text-primary" : "")">refresh</span>
+            </button>
+            <button @onclick='() => Navigation.NavigateTo("/menu-admin")'
+                    aria-label="Menú del Día"
+                    title="Gestionar Menú del Día"
+                    class="text-primary hover:bg-surface-container-low active:scale-95 transition-all px-3 py-1.5 rounded-full border border-outline-variant/60 flex items-center gap-1.5 text-[12px] font-semibold">
+                <span class="material-symbols-outlined text-[18px]">restaurant_menu</span>
+                <span class="hidden sm:inline">Menú Hoy</span>
+            </button>
+        </div>
     </header>
 
-    <section class="px-container-padding py-4 flex justify-between items-center bg-surface">
-        <div class="flex flex-col">
-            <h2 class="font-headline-md text-[24px] font-bold text-on-surface">Mesas</h2>
-            <p class="font-body-md text-on-surface-variant">Mapeo de mesas</p>
+    <!-- Sub-header + Filter Pills -->
+    <section class="px-4 md:px-6 pt-4 pb-2 bg-surface max-w-7xl mx-auto w-full space-y-3">
+        <div class="flex justify-between items-center gap-3">
+            <div>
+                <h2 class="font-headline-md text-[24px] font-bold text-on-surface leading-tight">Mesas</h2>
+                <p class="text-[13px] text-on-surface-variant">
+                    @OccupiedCount ocupadas de @tables.Count
+                    @if (dailyMenu != null)
+                    {
+                        <span> • Menú hoy @FormatCop(dailyMenu.BasePrice)</span>
+                    }
+                </p>
+            </div>
+            <button @onclick="() => showFilters = !showFilters"
+                    class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border transition-colors text-[13px] font-semibold @(activeFilter != "Todas" ? "border-primary bg-primary-fixed/30 text-primary" : "border-outline-variant text-on-surface-variant hover:bg-surface-container-low")">
+                <span class="material-symbols-outlined text-[18px]">filter_list</span>
+                <span>@(activeFilter == "Todas" ? "Filtrar" : activeFilter)</span>
+            </button>
         </div>
-        <button class="flex items-center gap-2 px-4 py-2 rounded-lg border border-outline-variant text-on-surface-variant hover:bg-surface-container-low transition-colors">
-            <span class="material-symbols-outlined text-[20px]">filter_list</span>
-            <span class="font-label-sm">Filtrar</span>
-        </button>
+
+        @if (showFilters)
+        {
+            <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                <button @onclick='() => activeFilter = "Todas"'
+                        class="px-3.5 py-1.5 rounded-full text-[13px] font-semibold whitespace-nowrap transition-all @(activeFilter == "Todas" ? "bg-primary text-on-primary shadow-sm" : "bg-surface-container-lowest border border-outline-variant text-on-surface-variant")">
+                    Todas (@tables.Count)
+                </button>
+                <button @onclick='() => activeFilter = "Libres"'
+                        class="px-3.5 py-1.5 rounded-full text-[13px] font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 @(activeFilter == "Libres" ? "bg-primary text-on-primary shadow-sm" : "bg-surface-container-lowest border border-outline-variant text-on-surface-variant")">
+                    <span class="w-2 h-2 rounded-full bg-outline"></span>
+                    Libres (@tables.Count(t => GetEffectiveStatus(t) == "Libre"))
+                </button>
+                <button @onclick='() => activeFilter = "Ocupadas"'
+                        class="px-3.5 py-1.5 rounded-full text-[13px] font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 @(activeFilter == "Ocupadas" ? "bg-primary text-on-primary shadow-sm" : "bg-surface-container-lowest border border-outline-variant text-on-surface-variant")">
+                    <span class="w-2 h-2 rounded-full bg-orange-500"></span>
+                    En servicio (@tables.Count(t => GetEffectiveStatus(t) is "Pidiendo" or "Espera" or "Demora"))
+                </button>
+                <button @onclick='() => activeFilter = "Listas"'
+                        class="px-3.5 py-1.5 rounded-full text-[13px] font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 @(activeFilter == "Listas" ? "bg-primary text-on-primary shadow-sm" : "bg-surface-container-lowest border border-outline-variant text-on-surface-variant")">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    Listas (@ReadyTables.Count)
+                </button>
+                @if (DelayedCount > 0)
+                {
+                    <button @onclick='() => activeFilter = "Demora"'
+                            class="px-3.5 py-1.5 rounded-full text-[13px] font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 @(activeFilter == "Demora" ? "bg-error text-on-error shadow-sm" : "bg-error-container/40 border border-error/40 text-error")">
+                        <span class="w-2 h-2 rounded-full bg-error"></span>
+                        Demora (@DelayedCount)
+                    </button>
+                }
+            </div>
+        }
     </section>
 
-    <!-- Main Content -->
-    <main class="flex-grow p-container-padding grid grid-cols-2 gap-4 max-w-7xl mx-auto w-full">
-        <!-- Mesa Libre (Ejemplo con lógica dinámica) -->
-        <div class="bg-surface-container-lowest rounded-xl border border-surface-variant p-4 shadow-[0px_4px_20px_rgba(0,0,0,0.04)] flex flex-col justify-between hover:shadow-[0px_10px_30px_rgba(0,0,0,0.08)] transition-shadow opacity-70 relative overflow-hidden aspect-square cursor-pointer group"
-             @onclick="() => SeleccionarMesa(10)">
-            <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-outline-variant"></div>
-            <div class="flex justify-between items-start z-10 pl-2">
-                <span class="font-headline-md text-headline-md text-on-surface-variant leading-none">M10</span>
-                <div class="px-2 py-1 rounded border border-transparent">
-                    <span class="font-label-sm text-label-sm text-outline">Libre</span>
-                </div>
-            </div>
-            <div class="flex-1 flex items-center justify-center z-10 pl-2">
-                <span class="material-symbols-outlined text-[40px] text-surface-container-high group-hover:text-surface-variant transition-colors">table_restaurant</span>
-            </div>
-            <div class="mt-auto pt-3 border-t border-surface-container-high z-10 flex justify-center pl-2">
-                <span class="font-label-sm text-label-sm text-on-surface-variant group-hover:text-primary transition-colors">Simular Pedido M10</span>
-            </div>
-        </div>
-
-        <!-- Mesa Activa (Ejemplo estático) -->
-        <div class="bg-secondary-container rounded-xl border border-primary p-4 shadow-[0px_4px_20px_rgba(0,0,0,0.04)] flex flex-col justify-between relative overflow-hidden aspect-square cursor-pointer group ring-2 ring-primary ring-opacity-50">
-            <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-primary"></div>
-            <div class="absolute -left-2 top-0 bottom-0 w-4 bg-primary blur-md opacity-30"></div>
-            <div class="flex justify-between items-start z-10 pl-2">
-                <span class="font-headline-md text-headline-md text-on-secondary-container leading-none">M5</span>
-                <div class="bg-primary px-2 py-1 rounded border border-primary-container">
-                    <span class="font-label-sm text-label-sm text-on-primary">Pidiendo</span>
-                </div>
-            </div>
-            <div class="flex items-center gap-2 z-10 pl-2 mt-2">
-                <span class="material-symbols-outlined text-on-secondary-container opacity-70 text-[20px]">group</span>
-                <span class="font-body-md text-body-md text-on-secondary-container">3 Pax</span>
-            </div>
-            <div class="mt-auto pt-3 border-t border-primary z-10 flex justify-between items-center pl-2">
-                <span class="font-label-sm text-label-sm text-on-secondary-container font-bold">3 Ítems</span>
-                <button class="bg-primary text-on-primary px-3 py-2 rounded-lg hover:bg-primary-container hover:text-on-primary-container transition-colors font-label-sm text-label-sm shadow-sm flex items-center gap-1">
-                    Revisar
-                </button>
-            </div>
-        </div>
-    </main>
-
-    @if (mesaSeleccionada != null)
+    <!-- Toast / Ready Alert Banner -->
+    @if (!string.IsNullOrEmpty(toastMessage))
     {
-        <!-- Blurred Background Context -->
-        <div class="fixed inset-0 z-[60] bg-on-surface/40 backdrop-blur-sm transition-opacity" @onclick="() => mesaSeleccionada = null"></div>
-
-        <!-- Bottom Sheet Modal Container -->
-        <div class="fixed bottom-0 left-0 w-full z-[70] bg-surface-container-lowest rounded-t-super shadow-[0px_-10px_40px_rgba(0,0,0,0.15)] flex flex-col max-h-[92vh] md:max-w-md md:left-1/2 md:-translate-x-1/2 md:rounded-xl md:bottom-auto md:top-1/2 md:-translate-y-1/2">
-            <!-- Drag Handle (Mobile only) -->
-            <div class="w-full flex justify-center pt-3 pb-1 md:hidden">
-                <div class="w-12 h-1.5 bg-outline-variant rounded-full opacity-50"></div>
-            </div>
-            
-            <!-- Header -->
-            <div class="px-6 pt-4 pb-3 flex items-center justify-between bg-surface-container-lowest">
-                <div class="flex flex-col">
-                    <span class="text-outline font-label text-[12px] uppercase tracking-wider">Ubicación</span>
-                    <h2 class="font-headline text-headline-md font-semibold text-on-surface">Mesa @mesaSeleccionada</h2>
+        <div class="px-4 md:px-6 pt-2 max-w-7xl mx-auto w-full">
+            <div class="rounded-2xl px-4 py-3 text-[13px] font-semibold flex items-center justify-between gap-3 border shadow-sm @(toastIsError ? "bg-error-container text-on-error-container border-error/30" : toastIsHighlight ? "bg-primary text-on-primary border-primary" : "bg-primary-fixed/50 text-on-primary-fixed border-primary/25")">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="material-symbols-outlined text-[20px] shrink-0">
+                        @(toastIsError ? "error" : toastIsHighlight ? "notifications_active" : "check_circle")
+                    </span>
+                    <span class="truncate">@toastMessage</span>
                 </div>
-                <button @onclick="() => mesaSeleccionada = null" class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-surface-container-low transition-colors text-on-surface-variant">
-                    <span class="material-symbols-outlined">close</span>
-                </button>
-            </div>
-            <div class="w-full h-[1px] bg-surface-variant"></div>
-
-            <!-- Scrollable Menu Content -->
-            <div class="flex-1 overflow-y-auto no-scrollbar px-6 py-5 space-y-8 bg-surface-container-lowest">
-                <!-- Section 1: Entrada -->
-                <section>
-                    <h3 class="font-headline text-body-lg font-medium text-primary mb-3 flex items-center gap-2">
-                        <span class="material-symbols-outlined text-primary" style="font-variation-settings: 'FILL' 1;">restaurant</span>
-                        Entrada
-                        <button @onclick='() => Navigation.NavigateTo("/menu-admin")' title="Editar Menú del Día" class="ml-auto w-8 h-8 flex items-center justify-center rounded-full hover:bg-surface-container-low transition-colors text-outline">
-                            <span class="material-symbols-outlined text-[20px]">edit</span>
-                        </button>
-                    </h3>
-                    <div class="grid grid-cols-2 gap-3">
-                        <label class="relative block cursor-pointer group">
-                            <input checked="" class="peer sr-only" name="entrada" type="radio">
-                            <div class="h-full flex flex-col p-4 rounded-xl border border-outline-variant bg-surface-bright group-hover:bg-surface-container-low transition-all duration-200 peer-checked:border-primary peer-checked:bg-primary-fixed/20 peer-checked:shadow-sm">
-                                <div class="flex justify-between items-start mb-3">
-                                    <span class="material-symbols-outlined text-outline peer-checked:text-primary transition-colors">soup_kitchen</span>
-                                    <div class="w-5 h-5 rounded-full border-2 border-outline-variant peer-checked:border-primary flex items-center justify-center transition-colors">
-                                        <div class="w-2.5 h-2.5 rounded-full bg-primary opacity-0 peer-checked:opacity-100 transition-opacity"></div>
-                                    </div>
-                                </div>
-                                <span class="font-body text-body-md font-medium text-on-surface peer-checked:text-primary">Sopa</span>
-                            </div>
-                        </label>
-                        <label class="relative block cursor-pointer group">
-                            <input class="peer sr-only" name="entrada" type="radio">
-                            <div class="h-full flex flex-col p-4 rounded-xl border border-outline-variant bg-surface-bright group-hover:bg-surface-container-low transition-all duration-200 peer-checked:border-primary peer-checked:bg-primary-fixed/20 peer-checked:shadow-sm">
-                                <div class="flex justify-between items-start mb-3">
-                                    <span class="material-symbols-outlined text-outline peer-checked:text-primary transition-colors">nutrition</span>
-                                    <div class="w-5 h-5 rounded-full border-2 border-outline-variant peer-checked:border-primary flex items-center justify-center transition-colors">
-                                        <div class="w-2.5 h-2.5 rounded-full bg-primary opacity-0 peer-checked:opacity-100 transition-opacity"></div>
-                                    </div>
-                                </div>
-                                <span class="font-body text-body-md font-medium text-on-surface peer-checked:text-primary">Fruta</span>
-                            </div>
-                        </label>
-                    </div>
-                </section>
-
-                <!-- Section 2: Principio -->
-                <section>
-                    <h3 class="font-headline text-body-lg font-medium text-primary mb-3 flex items-center gap-2">
-                        <span class="material-symbols-outlined text-primary" style="font-variation-settings: 'FILL' 1;">skillet</span>
-                        Principio
-                    </h3>
-                    <div class="grid grid-cols-2 gap-3">
-                        <label class="relative block cursor-pointer group">
-                            <input class="peer sr-only" name="principio" type="radio">
-                            <div class="h-full flex flex-col p-4 rounded-xl border border-outline-variant bg-surface-bright group-hover:bg-surface-container-low transition-all duration-200 peer-checked:border-primary peer-checked:bg-primary-fixed/20 peer-checked:shadow-sm">
-                                <div class="flex justify-between items-start mb-3">
-                                    <span class="material-symbols-outlined text-outline peer-checked:text-primary transition-colors">grain</span>
-                                    <div class="w-5 h-5 rounded-full border-2 border-outline-variant peer-checked:border-primary flex items-center justify-center transition-colors">
-                                        <div class="w-2.5 h-2.5 rounded-full bg-primary opacity-0 peer-checked:opacity-100 transition-opacity"></div>
-                                    </div>
-                                </div>
-                                <span class="font-body text-body-md font-medium text-on-surface peer-checked:text-primary">Frijol</span>
-                            </div>
-                        </label>
-                        <label class="relative block cursor-pointer group">
-                            <input checked="" class="peer sr-only" name="principio" type="radio">
-                            <div class="h-full flex flex-col p-4 rounded-xl border border-outline-variant bg-surface-bright group-hover:bg-surface-container-low transition-all duration-200 peer-checked:border-primary peer-checked:bg-primary-fixed/20 peer-checked:shadow-sm">
-                                <div class="flex justify-between items-start mb-3">
-                                    <span class="material-symbols-outlined text-outline peer-checked:text-primary transition-colors">ramen_dining</span>
-                                    <div class="w-5 h-5 rounded-full border-2 border-outline-variant peer-checked:border-primary flex items-center justify-center transition-colors">
-                                        <div class="w-2.5 h-2.5 rounded-full bg-primary opacity-0 peer-checked:opacity-100 transition-opacity"></div>
-                                    </div>
-                                </div>
-                                <span class="font-body text-body-md font-medium text-on-surface peer-checked:text-primary">Fideos</span>
-                            </div>
-                        </label>
-                    </div>
-                </section>
-
-                <!-- Section 3: Proteína -->
-                <section>
-                    <h3 class="font-headline text-body-lg font-medium text-primary mb-3 flex items-center gap-2">
-                        <span class="material-symbols-outlined text-primary" style="font-variation-settings: 'FILL' 1;">set_meal</span>
-                        Proteína
-                    </h3>
-                    <div class="grid grid-cols-2 gap-3">
-                        <label class="relative block cursor-pointer group">
-                            <input checked="" class="peer sr-only" name="proteina" type="radio">
-                            <div class="h-full flex flex-col p-4 rounded-xl border border-outline-variant bg-surface-bright group-hover:bg-surface-container-low transition-all duration-200 peer-checked:border-primary peer-checked:bg-primary-fixed/20 peer-checked:shadow-sm">
-                                <div class="flex justify-between items-start mb-3">
-                                    <span class="material-symbols-outlined text-outline peer-checked:text-primary transition-colors">kebab_dining</span>
-                                    <div class="w-5 h-5 rounded-full border-2 border-outline-variant peer-checked:border-primary flex items-center justify-center transition-colors">
-                                        <div class="w-2.5 h-2.5 rounded-full bg-primary opacity-0 peer-checked:opacity-100 transition-opacity"></div>
-                                    </div>
-                                </div>
-                                <span class="font-body text-body-md font-medium text-on-surface peer-checked:text-primary">Carne de Res</span>
-                            </div>
-                        </label>
-                        <label class="relative block cursor-pointer group">
-                            <input class="peer sr-only" name="proteina" type="radio">
-                            <div class="h-full flex flex-col p-4 rounded-xl border border-outline-variant bg-surface-bright group-hover:bg-surface-container-low transition-all duration-200 peer-checked:border-primary peer-checked:bg-primary-fixed/20 peer-checked:shadow-sm">
-                                <div class="flex justify-between items-start mb-3">
-                                    <span class="material-symbols-outlined text-outline peer-checked:text-primary transition-colors">egg_alt</span>
-                                    <div class="w-5 h-5 rounded-full border-2 border-outline-variant peer-checked:border-primary flex items-center justify-center transition-colors">
-                                        <div class="w-2.5 h-2.5 rounded-full bg-primary opacity-0 peer-checked:opacity-100 transition-opacity"></div>
-                                    </div>
-                                </div>
-                                <span class="font-body text-body-md font-medium text-on-surface peer-checked:text-primary">Pollo sudado</span>
-                            </div>
-                        </label>
-                    </div>
-                </section>
-
-                <!-- Bottom Spacer for visual breathing room before footer -->
-                <section>
-                    <h3 class="font-headline text-body-lg font-medium text-primary mb-3 flex items-center gap-2">
-                        <span class="material-symbols-outlined text-primary" style="font-variation-settings: 'FILL' 1;">notes</span>
-                        Observaciones
-                    </h3>
-                    <div class="relative">
-                        <textarea placeholder="¿Alguna instrucción especial? (ej. sin cebolla...)" class="w-full min-h-[100px] p-4 rounded-xl border border-outline-variant bg-surface-bright font-body text-body-md text-on-surface focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all resize-none placeholder:text-outline/60"></textarea>
-                    </div>
-                </section>
-                <div class="h-4"></div>
-            </div>
-
-            <!-- Sticky Action Footer -->
-            <div class="p-4 bg-surface-container-lowest border-t border-surface-variant md:rounded-b-xl z-20 shadow-[0px_-4px_16px_rgba(0,0,0,0.03)] pb-safe">
-                <button @onclick="EnviarPedidoACocina" class="w-full bg-primary text-on-primary font-headline text-body-md font-medium py-3.5 rounded-xl flex items-center justify-center gap-2 active:scale-[0.98] transition-transform shadow-sm hover:bg-primary-container hover:text-on-primary-container">
-                    @if(isSubmitting) {
-                        <span class="material-symbols-outlined text-[20px] animate-spin" style="font-variation-settings: 'FILL' 1;">sync</span>
-                        <span>Enviando...</span>
-                    } else {
-                        <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">check_circle</span>
-                        <span>Confirmar Pedido</span>
-                    }
+                <button @onclick="ClearToast" class="opacity-80 hover:opacity-100 shrink-0">
+                    <span class="material-symbols-outlined text-[18px]">close</span>
                 </button>
             </div>
         </div>
     }
 
+    <!-- Main Table Grid -->
+    <main class="flex-grow p-4 md:px-6 max-w-7xl mx-auto w-full">
+        @if (isLoading)
+        {
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                @for (var i = 0; i < 6; i++)
+                {
+                    <div class="bg-surface-container-lowest rounded-2xl border border-surface-variant p-4 aspect-square animate-pulse flex flex-col justify-between">
+                        <div class="flex justify-between">
+                            <div class="h-6 w-12 bg-surface-container rounded-lg"></div>
+                            <div class="h-6 w-16 bg-surface-container rounded-full"></div>
+                        </div>
+                        <div class="h-10 w-10 mx-auto bg-surface-container rounded-full"></div>
+                        <div class="h-8 w-full bg-surface-container rounded-xl"></div>
+                    </div>
+                }
+            </div>
+        }
+        else if (!FilteredTables.Any())
+        {
+            <div class="h-64 flex flex-col items-center justify-center text-center opacity-70 space-y-2">
+                <span class="material-symbols-outlined text-[52px] text-outline">table_restaurant</span>
+                <h3 class="font-headline text-[18px] font-bold text-on-surface">
+                    @(tables.Count == 0 ? "No hay mesas configuradas" : "No hay mesas en este filtro")
+                </h3>
+                @if (activeFilter != "Todas")
+                {
+                    <button @onclick='() => activeFilter = "Todas"'
+                            class="px-4 py-2 rounded-xl bg-secondary-container text-on-secondary-container text-[13px] font-semibold">
+                        Ver todas las mesas
+                    </button>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5 md:gap-4">
+                @foreach (var table in FilteredTables)
+                {
+                    var status = GetEffectiveStatus(table);
+                    var isLibre = status == "Libre";
+                    var isListo = status == "Listo";
+                    var isDemora = status == "Demora";
+                    var isEspera = status == "Espera";
+                    var elapsed = GetElapsedMinutes(table.OrderCreatedAt);
+
+                    var cardClasses = status switch
+                    {
+                        "Libre" => "bg-surface-container-lowest border-surface-variant opacity-85 hover:opacity-100",
+                        "Pidiendo" => "bg-secondary-container border-primary ring-2 ring-primary/30",
+                        "Espera" => "bg-surface-container-lowest border-orange-400/70",
+                        "Demora" => "bg-error-container/20 border-error ring-2 ring-error/30",
+                        "Listo" => "bg-primary-fixed/35 border-primary ring-2 ring-primary/45",
+                        _ => "bg-surface-container-lowest border-surface-variant"
+                    };
+
+                    var stripeClass = status switch
+                    {
+                        "Libre" => "bg-outline-variant",
+                        "Pidiendo" => "bg-primary",
+                        "Espera" => "bg-orange-500",
+                        "Demora" => "bg-error",
+                        "Listo" => "bg-emerald-600",
+                        _ => "bg-outline-variant"
+                    };
+
+                    var badgeClass = status switch
+                    {
+                        "Libre" => "text-outline bg-transparent",
+                        "Pidiendo" => "bg-primary text-on-primary",
+                        "Espera" => "bg-orange-500/15 text-orange-700",
+                        "Demora" => "bg-error text-on-error",
+                        "Listo" => "bg-emerald-600 text-white",
+                        _ => "bg-surface-container text-on-surface-variant"
+                    };
+
+                    <div @onclick="() => HandleTableClick(table)"
+                         class="rounded-2xl border p-3.5 sm:p-4 shadow-[0px_4px_18px_rgba(0,0,0,0.04)] hover:shadow-[0px_10px_28px_rgba(0,0,0,0.08)] transition-all flex flex-col justify-between relative overflow-hidden min-h-[168px] sm:aspect-square cursor-pointer group active:scale-[0.98] @cardClasses">
+                        <!-- Left Status Stripe -->
+                        <div class="absolute left-0 top-0 bottom-0 w-1.5 @stripeClass"></div>
+
+                        <!-- Top Row: Code + Status Badge -->
+                        <div class="flex justify-between items-start gap-1 z-10 pl-2">
+                            <span class="font-headline-md text-[22px] font-bold leading-none @(isLibre ? "text-on-surface-variant" : "text-on-surface")">
+                                @table.Code
+                            </span>
+                            <div class="px-2 py-0.5 rounded-md text-[11px] font-bold flex items-center gap-1 @badgeClass">
+                                @if (isListo)
+                                {
+                                    <span class="material-symbols-outlined text-[13px]">check_circle</span>
+                                }
+                                else if (isDemora)
+                                {
+                                    <span class="w-1.5 h-1.5 rounded-full bg-white animate-ping"></span>
+                                }
+                                <span>@status</span>
+                            </div>
+                        </div>
+
+                        @if (isLibre)
+                        {
+                            <!-- Libre Center -->
+                            <div class="flex-1 flex flex-col items-center justify-center z-10 pl-2 py-2">
+                                <span class="material-symbols-outlined text-[38px] text-surface-container-highest group-hover:text-primary/50 transition-colors">table_restaurant</span>
+                                <span class="text-[11px] text-outline mt-1">Hasta @table.Capacity Pax</span>
+                            </div>
+
+                            <!-- Libre Footer -->
+                            <div class="mt-auto pt-2.5 border-t border-surface-container-high z-10 flex justify-center pl-2">
+                                <span class="text-[12px] font-semibold text-on-surface-variant group-hover:text-primary transition-colors">
+                                    Asignar Mesa
+                                </span>
+                            </div>
+                        }
+                        else
+                        {
+                            <!-- Occupied Info -->
+                            <div class="z-10 pl-2 my-2 space-y-1">
+                                <div class="flex items-center justify-between text-[13px]">
+                                    <span class="flex items-center gap-1 font-medium text-on-surface-variant">
+                                        <span class="material-symbols-outlined text-[16px]">group</span>
+                                        @table.GuestCount Pax
+                                    </span>
+                                    <span class="text-[12px] font-semibold @(isDemora ? "text-error" : isEspera ? "text-orange-600" : "text-on-surface-variant")">
+                                        @(elapsed == 0 ? "ahora" : $"hace {elapsed}m")
+                                    </span>
+                                </div>
+                                <p class="text-[14px] font-bold text-primary">
+                                    @FormatCop(table.TotalAmount)
+                                </p>
+                            </div>
+
+                            <!-- Occupied Footer -->
+                            <div class="mt-auto pt-2.5 border-t @(isDemora ? "border-error/30" : "border-primary/20") z-10 flex justify-between items-center gap-1 pl-2">
+                                <span class="text-[12px] font-semibold text-on-surface-variant truncate">
+                                    @table.ItemCount @(table.ItemCount == 1 ? "ítem" : "ítems")
+                                </span>
+                                <span class="px-2.5 py-1 rounded-lg text-[12px] font-bold shadow-sm @(isListo ? "bg-emerald-600 text-white" : isDemora ? "bg-error text-on-error" : "bg-primary text-on-primary")">
+                                    @(isListo ? "Entregar" : "Revisar")
+                                </span>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </main>
+
+    <!-- Sticky Ready Table Shortcut Bar (Stitch inspired) -->
+    @if (PrimaryReadyTable is not null && orderSheetTable is null && detailSheetTable is null)
+    {
+        <div class="fixed bottom-[84px] md:bottom-20 left-4 right-4 max-w-md mx-auto z-40">
+            <button @onclick="() => OpenDetailSheet(PrimaryReadyTable)"
+                    class="w-full bg-primary text-on-primary rounded-2xl px-4 py-3 shadow-[0px_8px_24px_rgba(18,66,63,0.32)] flex items-center justify-between gap-3 active:scale-[0.98] transition-transform">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+                        <span class="material-symbols-outlined text-[20px]">room_service</span>
+                    </span>
+                    <div class="text-left min-w-0">
+                        <p class="text-[14px] font-bold leading-tight truncate">
+                            Mesa @PrimaryReadyTable.Number lista para entregar
+                        </p>
+                        <p class="text-[12px] opacity-85">
+                            @PrimaryReadyTable.GuestCount Pax • Ver detalles
+                        </p>
+                    </div>
+                </div>
+                <span class="font-headline text-[16px] font-bold shrink-0">
+                    @FormatCop(PrimaryReadyTable.TotalAmount)
+                </span>
+            </button>
+        </div>
+    }
+
+    <!-- Modal 1: Toma de Comanda / Agregar Platos (Menú del Día) -->
+    @if (orderSheetTable is not null)
+    {
+        <DailyMenuOrderSheet Table="orderSheetTable"
+                             DailyMenu="dailyMenu"
+                             ExistingOrderId="appendOrderId"
+                             StartingPlateNumber="appendStartingPlate"
+                             OnClose="CloseOrderSheet"
+                             OnOrderSubmitted="HandleOrderMutated" />
+    }
+
+    <!-- Modal 2: Detalle de Mesa Activa -->
+    @if (detailSheetTable is not null)
+    {
+        <TableOrderDetailSheet Table="detailSheetTable"
+                               OnClose="CloseDetailSheet"
+                               OnRequestAddPlates="HandleRequestAddPlates"
+                               OnOrderChanged="HandleOrderMutated" />
+    }
 </div>
 
 @code {
-    private int? mesaSeleccionada = null;
-    private bool isSubmitting = false;
+    private static readonly CultureInfo EsCoCulture = new("es-CO");
+    private const int DelayThresholdMinutes = 15;
 
-    private void SeleccionarMesa(int numeroMesa)
+    private List<TableDto> tables = new();
+    private DailyMenuDto? dailyMenu;
+    private System.Threading.Timer? elapsedTimer;
+
+    private bool isLoading = true;
+    private bool isRefreshing;
+    private bool showFilters = true;
+    private string activeFilter = "Todas";
+
+    private TableDto? orderSheetTable;
+    private Guid? appendOrderId;
+    private int appendStartingPlate = 1;
+    private TableDto? detailSheetTable;
+
+    private string? toastMessage;
+    private bool toastIsError;
+    private bool toastIsHighlight;
+
+    private int OccupiedCount => tables.Count(t => GetEffectiveStatus(t) != "Libre");
+    private int DelayedCount => tables.Count(t => GetEffectiveStatus(t) == "Demora");
+    private List<TableDto> ReadyTables => tables.Where(t => GetEffectiveStatus(t) == "Listo").ToList();
+    private TableDto? PrimaryReadyTable => ReadyTables.FirstOrDefault();
+
+    private IEnumerable<TableDto> FilteredTables => activeFilter switch
     {
-        mesaSeleccionada = numeroMesa;
+        "Libres" => tables.Where(t => GetEffectiveStatus(t) == "Libre"),
+        "Ocupadas" => tables.Where(t => GetEffectiveStatus(t) is "Pidiendo" or "Espera" or "Demora"),
+        "Listas" => tables.Where(t => GetEffectiveStatus(t) == "Listo"),
+        "Demora" => tables.Where(t => GetEffectiveStatus(t) == "Demora"),
+        _ => tables
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Realtime.OrderCreated += HandleOrderCreatedRealtime;
+        Realtime.OrderStatusChanged += HandleOrderStatusChangedRealtime;
+        Realtime.OrderUpdated += HandleOrderUpdatedRealtime;
+        Realtime.DailyMenuUpdated += HandleDailyMenuUpdatedRealtime;
+        Realtime.ConnectionStateChanged += HandleConnectionStateChanged;
+
+        await LoadInitialDataAsync();
+        await Realtime.EnsureStartedAsync();
+
+        elapsedTimer = new System.Threading.Timer(_ =>
+        {
+            InvokeAsync(StateHasChanged);
+        }, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
     }
 
-    private async Task EnviarPedidoACocina()
+    private async Task LoadInitialDataAsync()
     {
-        if (mesaSeleccionada == null) return;
-
-        isSubmitting = true;
-        
-        // Simular petición GraphQL cruda mediante HttpClient
-        var query = new
-        {
-            query = "mutation { createOrder(input: { tableNumber: \"" + mesaSeleccionada.ToString() + "\", customerName: \"Mesa " + mesaSeleccionada + "\", items: [ { productId: \"00000000-0000-0000-0000-000000000000\", quantity: 1, unitPrice: 15.5 } ] }) }"
-        };
-
+        isLoading = true;
         try
         {
-            await Http.PostAsJsonAsync("/graphql", query);
+            var tablesTask = Api.GetTablesAsync(onlyActive: true);
+            var menuTask = Api.GetTodayMenuAsync();
+            await Task.WhenAll(tablesTask, menuTask);
+
+            tables = tablesTask.Result;
+            dailyMenu = menuTask.Result;
         }
-        catch(Exception)
+        catch (Exception ex)
         {
-            // Error handling simulado
+            ShowToast($"Error cargando mesas: {ex.Message}", isError: true);
         }
-        
-        isSubmitting = false;
-        mesaSeleccionada = null; // Cerramos el panel flotante
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task RecargarTodoAsync()
+    {
+        isRefreshing = true;
+        try
+        {
+            tables = await Api.GetTablesAsync(onlyActive: true);
+            dailyMenu = await Api.GetTodayMenuAsync();
+            SyncOpenDetailSheet();
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"No se pudo actualizar: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            isRefreshing = false;
+        }
+    }
+
+    private async Task ReloadTablesAsync()
+    {
+        try
+        {
+            tables = await Api.GetTablesAsync(onlyActive: true);
+            SyncOpenDetailSheet();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error recargando mesas: {ex.Message}");
+        }
+    }
+
+    private void SyncOpenDetailSheet()
+    {
+        if (detailSheetTable is null)
+            return;
+
+        var refreshed = tables.FirstOrDefault(t => t.Id == detailSheetTable.Id);
+        if (refreshed is null || !refreshed.ActiveOrderId.HasValue)
+            detailSheetTable = null;
+        else
+            detailSheetTable = refreshed;
+    }
+
+    private void HandleTableClick(TableDto table)
+    {
+        if (GetEffectiveStatus(table) == "Libre")
+        {
+            orderSheetTable = table;
+            appendOrderId = null;
+            appendStartingPlate = 1;
+        }
+        else
+        {
+            OpenDetailSheet(table);
+        }
+    }
+
+    private void OpenDetailSheet(TableDto table)
+    {
+        detailSheetTable = table;
+    }
+
+    private void CloseOrderSheet()
+    {
+        orderSheetTable = null;
+        appendOrderId = null;
+        appendStartingPlate = 1;
+    }
+
+    private void CloseDetailSheet()
+    {
+        detailSheetTable = null;
+    }
+
+    private void HandleRequestAddPlates((Guid OrderId, int NextPlateNumber) args)
+    {
+        if (detailSheetTable is null)
+            return;
+
+        orderSheetTable = detailSheetTable;
+        appendOrderId = args.OrderId;
+        appendStartingPlate = args.NextPlateNumber;
+        detailSheetTable = null;
+    }
+
+    private async Task HandleOrderMutated(string message)
+    {
+        orderSheetTable = null;
+        appendOrderId = null;
+        appendStartingPlate = 1;
+        detailSheetTable = null;
+
+        ShowToast(message, isError: false);
+        await ReloadTablesAsync();
+    }
+
+    private async Task HandleOrderCreatedRealtime(Guid orderId, string tableNumber)
+    {
+        await ReloadTablesAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task HandleOrderUpdatedRealtime(Guid orderId, string tableNumber)
+    {
+        await ReloadTablesAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task HandleOrderStatusChangedRealtime(Guid orderId, string newStatus)
+    {
+        await ReloadTablesAsync();
+
+        if (string.Equals(newStatus, "Ready", StringComparison.OrdinalIgnoreCase))
+        {
+            var readyTable = tables.FirstOrDefault(t => t.ActiveOrderId == orderId);
+            var label = readyTable != null ? $"Mesa {readyTable.Number}" : "Un pedido";
+            ShowToast($"¡{label} está LISTA en cocina para entregar!", isError: false, isHighlight: true);
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task HandleDailyMenuUpdatedRealtime(string date)
+    {
+        try
+        {
+            dailyMenu = await Api.GetTodayMenuAsync();
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error actualizando menú en vivo: {ex.Message}");
+        }
+    }
+
+    private void HandleConnectionStateChanged()
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void ShowToast(string message, bool isError = false, bool isHighlight = false)
+    {
+        toastMessage = message;
+        toastIsError = isError;
+        toastIsHighlight = isHighlight;
+    }
+
+    private void ClearToast()
+    {
+        toastMessage = null;
+        toastIsError = false;
+        toastIsHighlight = false;
+    }
+
+    private static string GetEffectiveStatus(TableDto table)
+    {
+        if (!table.ActiveOrderId.HasValue || string.Equals(table.Status, "Libre", StringComparison.OrdinalIgnoreCase))
+            return "Libre";
+
+        if (string.Equals(table.Status, "Listo", StringComparison.OrdinalIgnoreCase))
+            return "Listo";
+
+        if (GetElapsedMinutes(table.OrderCreatedAt) >= DelayThresholdMinutes)
+            return "Demora";
+
+        return table.Status;
+    }
+
+    private static int GetElapsedMinutes(DateTime? createdAt)
+    {
+        if (!createdAt.HasValue)
+            return 0;
+
+        return Math.Max(0, (int)(DateTime.UtcNow - createdAt.Value.ToUniversalTime()).TotalMinutes);
+    }
+
+    private static string FormatCop(decimal amount)
+    {
+        var rounded = Math.Round(amount, 0, MidpointRounding.AwayFromZero);
+        return "$" + rounded.ToString("N0", EsCoCulture);
+    }
+
+    public void Dispose()
+    {
+        elapsedTimer?.Dispose();
+        Realtime.OrderCreated -= HandleOrderCreatedRealtime;
+        Realtime.OrderStatusChanged -= HandleOrderStatusChangedRealtime;
+        Realtime.OrderUpdated -= HandleOrderUpdatedRealtime;
+        Realtime.DailyMenuUpdated -= HandleDailyMenuUpdatedRealtime;
+        Realtime.ConnectionStateChanged -= HandleConnectionStateChanged;
     }
 }
