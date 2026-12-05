@@ -1,0 +1,528 @@
+@using System.Globalization
+@inject ComandasApiService Api
+@inject NavigationManager Navigation
+
+<!-- Blurred Backdrop -->
+<div class="fixed inset-0 z-[60] bg-on-surface/40 backdrop-blur-sm transition-opacity" @onclick="HandleClose"></div>
+
+<!-- Bottom Sheet Modal Container -->
+<div class="fixed bottom-0 left-0 w-full z-[70] bg-surface-container-lowest rounded-t-[1.5rem] shadow-[0px_-10px_40px_rgba(0,0,0,0.18)] flex flex-col max-h-[92vh] md:max-w-lg md:left-1/2 md:-translate-x-1/2 md:rounded-2xl md:bottom-auto md:top-1/2 md:-translate-y-1/2">
+    <!-- Drag Handle (Mobile) -->
+    <div class="w-full flex justify-center pt-3 pb-1 md:hidden">
+        <div class="w-12 h-1.5 bg-outline-variant rounded-full opacity-50"></div>
+    </div>
+
+    <!-- Header -->
+    <div class="px-6 pt-4 pb-3 flex items-center justify-between bg-surface-container-lowest">
+        <div class="flex flex-col">
+            <span class="text-outline text-[11px] font-semibold uppercase tracking-wider">
+                @(IsAppendMode ? "Agregar a comanda activa" : "Nueva comanda • Menú del Día")
+            </span>
+            <div class="flex items-center gap-2">
+                <h2 class="font-headline-md text-[22px] font-bold text-on-surface leading-tight">
+                    Mesa @Table.Number
+                </h2>
+                <span class="text-[12px] font-semibold px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container">
+                    @Table.Code • @Table.Capacity Pax
+                </span>
+            </div>
+        </div>
+        <div class="flex items-center gap-1">
+            <button @onclick='() => Navigation.NavigateTo("/menu-admin")'
+                    title="Editar Menú del Día"
+                    class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-surface-container-low transition-colors text-outline">
+                <span class="material-symbols-outlined text-[20px]">edit</span>
+            </button>
+            <button @onclick="HandleClose"
+                    aria-label="Cerrar"
+                    class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-surface-container-low transition-colors text-on-surface-variant">
+                <span class="material-symbols-outlined">close</span>
+            </button>
+        </div>
+    </div>
+    <div class="w-full h-[1px] bg-surface-variant"></div>
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="mx-6 mt-3 rounded-xl px-3.5 py-2.5 bg-error-container text-on-error-container text-[13px] font-medium flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+                <span class="material-symbols-outlined text-[18px]">error</span>
+                <span>@errorMessage</span>
+            </div>
+            <button @onclick="() => errorMessage = null" class="opacity-70 hover:opacity-100">
+                <span class="material-symbols-outlined text-[16px]">close</span>
+            </button>
+        </div>
+    }
+
+    <!-- Scrollable Menu Body -->
+    <div class="flex-1 overflow-y-auto no-scrollbar px-6 py-4 space-y-6 bg-surface-container-lowest">
+        @if (DailyMenu is null || !DailyMenu.Sections.Any(s => s.Items.Any(i => i.IsAvailable)))
+        {
+            <div class="py-10 text-center space-y-3">
+                <span class="material-symbols-outlined text-[48px] text-outline">restaurant_menu</span>
+                <h3 class="font-headline text-[18px] font-bold text-on-surface">Sin menú del día disponible</h3>
+                <p class="text-[14px] text-on-surface-variant">
+                    Publica o importa el menú de hoy para empezar a tomar pedidos.
+                </p>
+                <button @onclick='() => Navigation.NavigateTo("/menu-admin")'
+                        class="px-5 py-2.5 rounded-xl bg-primary text-on-primary text-[14px] font-semibold">
+                    Configurar Menú del Día
+                </button>
+            </div>
+        }
+        else
+        {
+            <!-- Resumen de Platos Ya Agregados (Multi-comensal) -->
+            @if (queuedPlates.Count > 0)
+            {
+                <section class="bg-surface-container-low rounded-2xl p-3.5 border border-surface-variant space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[12px] font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+                            <span class="material-symbols-outlined text-[16px]">receipt_long</span>
+                            Platos listos (@TotalQueuedPlateCount)
+                        </span>
+                        <span class="text-[13px] font-bold text-on-surface">@FormatCop(QueuedTotalAmount)</span>
+                    </div>
+
+                    <div class="space-y-2">
+                        @for (var idx = 0; idx < queuedPlates.Count; idx++)
+                        {
+                            var plate = queuedPlates[idx];
+                            var displayIdx = idx + 1;
+                            <div class="bg-surface-container-lowest rounded-xl p-2.5 border border-surface-variant/80 flex items-center justify-between gap-2">
+                                <div class="min-w-0">
+                                    <p class="text-[13px] font-semibold text-on-surface truncate">
+                                        @string.Join(" • ", plate.SelectedItems.Values.Select(i => i.ProductName))
+                                    </p>
+                                    @if (!string.IsNullOrWhiteSpace(plate.Notes))
+                                    {
+                                        <p class="text-[11px] text-outline italic truncate">@plate.Notes</p>
+                                    }
+                                    <p class="text-[11px] font-semibold text-primary mt-0.5">
+                                        @FormatCop(plate.UnitTotal * plate.Quantity)
+                                    </p>
+                                </div>
+
+                                <div class="flex items-center gap-1.5 shrink-0">
+                                    <button @onclick="() => DecrementQueuedPlate(plate)"
+                                            class="w-7 h-7 rounded-lg bg-surface-container flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high active:scale-95">
+                                        <span class="material-symbols-outlined text-[16px]">@(plate.Quantity == 1 ? "delete" : "remove")</span>
+                                    </button>
+                                    <span class="text-[13px] font-bold w-5 text-center">@plate.Quantity</span>
+                                    <button @onclick="() => plate.Quantity++"
+                                            class="w-7 h-7 rounded-lg bg-secondary-container flex items-center justify-center text-primary hover:bg-primary hover:text-on-primary active:scale-95">
+                                        <span class="material-symbols-outlined text-[16px]">add</span>
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </section>
+            }
+
+            <!-- Encabezado del Plato Actual -->
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <span class="px-2.5 py-1 rounded-full bg-primary text-on-primary text-[12px] font-bold">
+                        Plato #@(StartingPlateNumber + TotalQueuedPlateCount)
+                    </span>
+                    <span class="text-[13px] text-on-surface-variant">
+                        Base @FormatCop(DailyMenu.BasePrice)
+                    </span>
+                </div>
+                @if (currentSelections.Count > 0)
+                {
+                    <button @onclick="ClearCurrentPlate"
+                            class="text-[12px] font-semibold text-outline hover:text-error transition-colors">
+                        Limpiar
+                    </button>
+                }
+            </div>
+
+            <!-- Secciones Dinámicas del Menú del Día -->
+            @foreach (var menuSection in DailyMenu.Sections.OrderBy(s => s.DisplayOrder))
+            {
+                if (!menuSection.Items.Any())
+                    continue;
+
+                var hasAvailable = menuSection.Items.Any(i => i.IsAvailable);
+                var isSelectedInSection = currentSelections.ContainsKey(menuSection.CategoryId);
+
+                <section>
+                    <h3 class="font-headline text-[16px] font-semibold text-primary mb-2.5 flex items-center gap-2">
+                        <span class="material-symbols-outlined text-primary text-[20px]" style="font-variation-settings: 'FILL' 1;">@menuSection.CategoryIcon</span>
+                        <span>@menuSection.CategoryName</span>
+                        @if (menuSection.IsRequired && hasAvailable)
+                        {
+                            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full @(isSelectedInSection ? "bg-primary-fixed/60 text-on-primary-fixed" : "bg-surface-container text-outline")">
+                                @(isSelectedInSection ? "Listo" : "Requerido")
+                            </span>
+                        }
+                    </h3>
+
+                    <div class="grid grid-cols-2 gap-2.5">
+                        @foreach (var item in menuSection.Items)
+                        {
+                            var isChecked = currentSelections.TryGetValue(menuSection.CategoryId, out var chosen) && chosen.ProductId == item.ProductId;
+                            var isSoldOut = !item.IsAvailable;
+
+                            <button type="button"
+                                    disabled="@isSoldOut"
+                                    @onclick="() => ToggleSelection(menuSection, item)"
+                                    class="text-left h-full flex flex-col p-3.5 rounded-xl border transition-all duration-150 @(isSoldOut ? "opacity-45 cursor-not-allowed border-surface-variant bg-surface-container-low" : isChecked ? "border-primary bg-primary-fixed/25 shadow-sm ring-1 ring-primary" : "border-outline-variant bg-surface-bright hover:bg-surface-container-low active:scale-[0.98]")">
+                                <div class="flex justify-between items-start mb-2.5">
+                                    <span class="material-symbols-outlined text-[22px] @(isChecked ? "text-primary" : "text-outline")">@item.Icon</span>
+                                    @if (isSoldOut)
+                                    {
+                                        <span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-error-container text-on-error-container">
+                                            Agotado
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <div class="w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors @(isChecked ? "border-primary" : "border-outline-variant")">
+                                            @if (isChecked)
+                                            {
+                                                <div class="w-2.5 h-2.5 rounded-full bg-primary"></div>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+
+                                <span class="font-body text-[14px] font-semibold leading-snug @(isSoldOut ? "line-through text-outline" : isChecked ? "text-primary" : "text-on-surface")">
+                                    @item.ProductName
+                                </span>
+
+                                @if (item.ExtraPrice > 0)
+                                {
+                                    <span class="text-[11px] font-semibold text-tertiary mt-1">
+                                        @(menuSection.UsesDailyBasePrice ? $"+{FormatCop(item.ExtraPrice)}" : FormatCop(item.ExtraPrice))
+                                    </span>
+                                }
+                            </button>
+                        }
+                    </div>
+                </section>
+            }
+
+            <!-- Observaciones del Plato -->
+            <section>
+                <h3 class="font-headline text-[15px] font-semibold text-primary mb-2 flex items-center gap-2">
+                    <span class="material-symbols-outlined text-primary text-[19px]">notes</span>
+                    <span>Observaciones del plato</span>
+                </h3>
+                <input type="text"
+                       @bind="currentPlateNotes"
+                       placeholder="Ej: sin cebolla, poco arroz, sopa aparte..."
+                       class="w-full px-4 py-3 rounded-xl border border-outline-variant bg-surface-bright text-[14px] text-on-surface focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all placeholder:text-outline/60" />
+            </section>
+
+            <!-- Botón Agregar Otro Plato (Multi-comensal) -->
+            <button type="button"
+                    @onclick="AddCurrentPlateToQueue"
+                    disabled="@(!HasAnyCurrentSelection)"
+                    class="w-full py-3 px-4 rounded-xl border-2 border-dashed border-primary/40 text-primary font-semibold text-[14px] hover:bg-primary-fixed/15 active:scale-[0.98] transition-all flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed">
+                <span class="material-symbols-outlined text-[20px]">add_circle</span>
+                <span>Agregar este plato y armar otro (@FormatCop(CurrentPlatePrice))</span>
+            </button>
+
+            <!-- Observaciones Generales de la Mesa (solo en nueva comanda) -->
+            @if (!IsAppendMode)
+            {
+                <section class="pt-1 border-t border-surface-variant/60 space-y-2">
+                    <label class="block text-[12px] font-semibold uppercase tracking-wider text-outline">
+                        Nota general de la mesa (opcional)
+                    </label>
+                    <input type="text"
+                           @bind="orderNotes"
+                           placeholder="Ej: para llevar, traer primero las sopas..."
+                           class="w-full px-3.5 py-2.5 rounded-xl border border-outline-variant bg-surface-bright text-[14px] text-on-surface focus:border-primary outline-none" />
+                </section>
+            }
+
+            <div class="h-2"></div>
+        }
+    </div>
+
+    <!-- Sticky Action Footer -->
+    @if (DailyMenu != null && DailyMenu.Sections.Any(s => s.Items.Any(i => i.IsAvailable)))
+    {
+        <div class="p-4 bg-surface-container-lowest border-t border-surface-variant md:rounded-b-2xl z-20 shadow-[0px_-4px_16px_rgba(0,0,0,0.04)] pb-safe space-y-2">
+            <div class="flex items-center justify-between text-[13px] px-1">
+                <span class="text-on-surface-variant font-medium">
+                    @TotalEffectivePlateCount @(TotalEffectivePlateCount == 1 ? "plato" : "platos")
+                </span>
+                <span class="font-headline text-[18px] font-bold text-primary">
+                    @FormatCop(TotalEffectiveAmount)
+                </span>
+            </div>
+
+            <button type="button"
+                    @onclick="SubmitOrder"
+                    disabled="@(isSubmitting || TotalEffectivePlateCount == 0)"
+                    class="w-full bg-primary text-on-primary font-headline text-[15px] font-semibold py-3.5 rounded-xl flex items-center justify-center gap-2 active:scale-[0.98] transition-all shadow-sm hover:bg-primary-container disabled:opacity-50">
+                @if (isSubmitting)
+                {
+                    <span class="material-symbols-outlined text-[20px] animate-spin">sync</span>
+                    <span>Enviando a cocina...</span>
+                }
+                else
+                {
+                    <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+                    <span>@(IsAppendMode ? "Agregar a Comanda" : "Confirmar Pedido")</span>
+                }
+            </button>
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly CultureInfo EsCoCulture = new("es-CO");
+
+    [Parameter, EditorRequired] public TableDto Table { get; set; } = default!;
+    [Parameter] public DailyMenuDto? DailyMenu { get; set; }
+    [Parameter] public Guid? ExistingOrderId { get; set; }
+    [Parameter] public int StartingPlateNumber { get; set; } = 1;
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<string> OnOrderSubmitted { get; set; }
+
+    private bool IsAppendMode => ExistingOrderId.HasValue;
+
+    private readonly Dictionary<Guid, DailyMenuItemDto> currentSelections = new();
+    private readonly List<PlateDraft> queuedPlates = new();
+    private string currentPlateNotes = string.Empty;
+    private string orderNotes = string.Empty;
+    private string? errorMessage;
+    private bool isSubmitting;
+
+    private bool HasAnyCurrentSelection => currentSelections.Count > 0;
+    private int TotalQueuedPlateCount => queuedPlates.Sum(p => p.Quantity);
+    private decimal QueuedTotalAmount => queuedPlates.Sum(p => p.UnitTotal * p.Quantity);
+    private decimal CurrentPlatePrice => currentSelections.Values.Sum(i => i.EffectivePrice);
+
+    private int TotalEffectivePlateCount => TotalQueuedPlateCount + (HasAnyCurrentSelection ? 1 : 0);
+    private decimal TotalEffectiveAmount => QueuedTotalAmount + (HasAnyCurrentSelection ? CurrentPlatePrice : 0m);
+
+    protected override void OnParametersSet()
+    {
+        // Si el menú se actualizó vía SignalR y algún plato seleccionado se agotó, limpiarlo y avisar
+        if (DailyMenu is null)
+            return;
+
+        var availableIds = DailyMenu.Sections
+            .SelectMany(s => s.Items)
+            .Where(i => i.IsAvailable)
+            .Select(i => i.ProductId)
+            .ToHashSet();
+
+        var soldOutSelected = currentSelections
+            .Where(kv => !availableIds.Contains(kv.Value.ProductId))
+            .ToList();
+
+        if (soldOutSelected.Count > 0)
+        {
+            foreach (var kv in soldOutSelected)
+            {
+                currentSelections.Remove(kv.Key);
+            }
+
+            var names = string.Join(", ", soldOutSelected.Select(s => s.Value.ProductName));
+            errorMessage = $"Se acaba de agotar: {names}. Elige otra opción.";
+        }
+    }
+
+    private void ToggleSelection(DailyMenuSectionDto section, DailyMenuItemDto item)
+    {
+        if (!item.IsAvailable)
+            return;
+
+        errorMessage = null;
+
+        if (currentSelections.TryGetValue(section.CategoryId, out var existing) && existing.ProductId == item.ProductId)
+        {
+            if (!section.IsRequired)
+                currentSelections.Remove(section.CategoryId);
+            return;
+        }
+
+        currentSelections[section.CategoryId] = item;
+    }
+
+    private void ClearCurrentPlate()
+    {
+        currentSelections.Clear();
+        currentPlateNotes = string.Empty;
+        errorMessage = null;
+    }
+
+    private void AddCurrentPlateToQueue()
+    {
+        if (!ValidateCurrentPlate(out var validationError))
+        {
+            errorMessage = validationError;
+            return;
+        }
+
+        errorMessage = null;
+        var draft = new PlateDraft
+        {
+            SelectedItems = new Dictionary<Guid, DailyMenuItemDto>(currentSelections),
+            Notes = string.IsNullOrWhiteSpace(currentPlateNotes) ? null : currentPlateNotes.Trim(),
+            Quantity = 1
+        };
+
+        queuedPlates.Add(draft);
+        currentSelections.Clear();
+        currentPlateNotes = string.Empty;
+    }
+
+    private void DecrementQueuedPlate(PlateDraft plate)
+    {
+        if (plate.Quantity <= 1)
+            queuedPlates.Remove(plate);
+        else
+            plate.Quantity--;
+    }
+
+    private bool ValidateCurrentPlate(out string? message)
+    {
+        message = null;
+
+        if (DailyMenu is null || currentSelections.Count == 0)
+        {
+            message = "Selecciona al menos un plato del menú.";
+            return false;
+        }
+
+        var missingRequired = DailyMenu.Sections
+            .Where(s => s.IsRequired && s.Items.Any(i => i.IsAvailable))
+            .Where(s => !currentSelections.ContainsKey(s.CategoryId))
+            .Select(s => s.CategoryName)
+            .ToList();
+
+        if (missingRequired.Count > 0)
+        {
+            message = $"Falta elegir: {string.Join(", ", missingRequired)}.";
+            return false;
+        }
+
+        return true;
+    }
+
+    private async Task SubmitOrder()
+    {
+        errorMessage = null;
+
+        var platesToSend = new List<PlateDraft>(queuedPlates);
+
+        if (HasAnyCurrentSelection)
+        {
+            if (!ValidateCurrentPlate(out var validationError))
+            {
+                errorMessage = validationError;
+                return;
+            }
+
+            platesToSend.Add(new PlateDraft
+            {
+                SelectedItems = new Dictionary<Guid, DailyMenuItemDto>(currentSelections),
+                Notes = string.IsNullOrWhiteSpace(currentPlateNotes) ? null : currentPlateNotes.Trim(),
+                Quantity = 1
+            });
+        }
+
+        if (platesToSend.Count == 0)
+        {
+            errorMessage = "Agrega al menos un plato antes de confirmar.";
+            return;
+        }
+
+        var itemsPayload = new List<CreateOrderItemRequest>();
+        var currentPlateNumber = StartingPlateNumber;
+        var totalPlatesCount = 0;
+
+        foreach (var plate in platesToSend)
+        {
+            for (var copy = 0; copy < plate.Quantity; copy++)
+            {
+                var orderedItems = plate.SelectedItems.Values.ToList();
+                var noteTargetIndex = orderedItems.FindIndex(d => d.EffectivePrice > 0);
+                if (noteTargetIndex < 0) noteTargetIndex = orderedItems.Count - 1;
+
+                for (var i = 0; i < orderedItems.Count; i++)
+                {
+                    var dish = orderedItems[i];
+                    // Asociar la nota del plato una sola vez (al ítem principal o al último)
+                    itemsPayload.Add(new CreateOrderItemRequest(
+                        ProductId: dish.ProductId,
+                        Quantity: 1,
+                        Notes: i == noteTargetIndex ? plate.Notes : null,
+                        PlateNumber: currentPlateNumber));
+                }
+
+                currentPlateNumber++;
+                totalPlatesCount++;
+            }
+        }
+
+        isSubmitting = true;
+        try
+        {
+            if (IsAppendMode && ExistingOrderId.HasValue)
+            {
+                await Api.AddItemsToOrderAsync(
+                    ExistingOrderId.Value,
+                    itemsPayload,
+                    additionalGuests: totalPlatesCount);
+
+                await OnOrderSubmitted.InvokeAsync($"Se agregaron {totalPlatesCount} {(totalPlatesCount == 1 ? "plato" : "platos")} a Mesa {Table.Number}.");
+            }
+            else
+            {
+                var request = new CreateOrderRequest(
+                    TableNumber: Table.Number.ToString(),
+                    CustomerName: $"Mesa {Table.Number}",
+                    Items: itemsPayload,
+                    TableId: Table.Id,
+                    GuestCount: totalPlatesCount,
+                    Notes: string.IsNullOrWhiteSpace(orderNotes) ? null : orderNotes.Trim());
+
+                await Api.CreateOrderAsync(request);
+                await OnOrderSubmitted.InvokeAsync($"Comanda enviada a cocina para Mesa {Table.Number} ({totalPlatesCount} {(totalPlatesCount == 1 ? "plato" : "platos")}).");
+            }
+        }
+        catch (GraphQlClientException ex)
+        {
+            errorMessage = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"No se pudo enviar el pedido: {ex.Message}";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private async Task HandleClose()
+    {
+        if (!isSubmitting)
+            await OnClose.InvokeAsync();
+    }
+
+    private static string FormatCop(decimal amount)
+    {
+        var rounded = Math.Round(amount, 0, MidpointRounding.AwayFromZero);
+        return "$" + rounded.ToString("N0", EsCoCulture);
+    }
+
+    private class PlateDraft
+    {
+        public Dictionary<Guid, DailyMenuItemDto> SelectedItems { get; set; } = new();
+        public string? Notes { get; set; }
+        public int Quantity { get; set; } = 1;
+        public decimal UnitTotal => SelectedItems.Values.Sum(i => i.EffectivePrice);
+    }
+}
