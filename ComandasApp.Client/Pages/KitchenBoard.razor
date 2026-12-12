@@ -1,166 +1,252 @@
 @page "/kitchen"
 @layout ComandasApp.Client.Layout.EmptyLayout
-@using Microsoft.AspNetCore.SignalR.Client
-@inject NavigationManager Navigation
-@inject HttpClient Http
-@implements IAsyncDisposable
+@inject ComandasApiService Api
+@inject OrderRealtimeService Realtime
+@inject KitchenSoundService Sound
+@implements IDisposable
 
-<PageTitle>Pedidos - Estado y Prioridad</PageTitle>
+<PageTitle>Pedidos - Pizarra de Cocina</PageTitle>
 
-<div class="bg-surface text-on-surface font-body min-h-screen flex flex-col antialiased pb-24">
+<style>
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+</style>
+
+<div class="bg-surface text-on-surface font-body min-h-screen flex flex-col antialiased pb-28 md:pb-24">
     <!-- TopAppBar -->
-    <header class="w-full top-0 sticky bg-surface-container-lowest shadow-sm flex flex-col px-4 py-4 z-40 border-b border-surface-variant gap-4">
-        <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-full bg-surface-variant overflow-hidden border border-outline-variant flex items-center justify-center text-on-surface-variant">
-                <span class="material-symbols-outlined" data-icon="person">person</span>
+    <header class="w-full top-0 sticky bg-surface-container-lowest/95 backdrop-blur-sm shadow-sm flex flex-col px-4 md:px-6 py-3.5 z-40 border-b border-surface-variant gap-3">
+        <div class="flex items-center gap-3 max-w-7xl mx-auto w-full">
+            <div class="w-10 h-10 rounded-full bg-secondary-container border border-primary/20 flex items-center justify-center text-primary shrink-0">
+                <span class="material-symbols-outlined">skillet</span>
             </div>
-            <div>
-                <h1 class="font-headline-md text-headline-md font-bold text-primary tracking-tight">Pedidos</h1>
-                <p class="font-label text-[14px] text-on-surface-variant">Estado y Prioridad</p>
+            <div class="min-w-0">
+                <h1 class="font-headline-md text-[20px] font-bold text-primary tracking-tight leading-none">Cocina • Pedidos</h1>
+                <div class="flex items-center gap-1.5 mt-1">
+                    <span class="w-2 h-2 rounded-full @(Realtime.IsConnected ? "bg-emerald-500" : "bg-amber-400 animate-pulse")"></span>
+                    <span class="text-[11px] font-medium text-on-surface-variant">
+                        @(Realtime.IsConnected ? "En vivo" : "Reconectando...")
+                    </span>
+                    <span class="text-outline text-[11px]">•</span>
+                    <span class="text-[11px] font-semibold text-on-surface-variant">
+                        @ActiveOrdersCount @(ActiveOrdersCount == 1 ? "activo" : "activos")
+                    </span>
+                </div>
             </div>
-            <div class="ml-auto">
-                <button class="border border-outline px-3 py-1.5 rounded-lg flex items-center gap-2 text-sm font-medium">
-                    <span class="material-symbols-outlined text-[18px]">filter_list</span> Filtrar
+
+            <!-- KDS Action Controls -->
+            <div class="ml-auto flex items-center gap-1.5">
+                <button @onclick="() => showPrepSummary = !showPrepSummary"
+                        title="Resumen de platos por preparar"
+                        class="px-2.5 py-1.5 rounded-xl border text-[12px] font-semibold flex items-center gap-1 transition-all active:scale-95 @(showPrepSummary ? "bg-primary text-on-primary border-primary" : "border-outline-variant text-on-surface-variant hover:bg-surface-container-low")">
+                    <span class="material-symbols-outlined text-[18px]">summarize</span>
+                    <span class="hidden sm:inline">Resumen</span>
+                </button>
+
+                <button @onclick="ToggleSoundAsync"
+                        title="@(Sound.IsMuted ? "Activar sonido" : "Silenciar alertas")"
+                        class="p-2 rounded-xl border transition-all active:scale-95 flex items-center justify-center @(Sound.IsMuted ? "border-outline-variant text-outline hover:bg-surface-container-low" : "border-primary/30 bg-secondary-container/70 text-primary")">
+                    <span class="material-symbols-outlined text-[19px]">@(Sound.IsMuted ? "volume_off" : "volume_up")</span>
+                </button>
+
+                <button @onclick="CycleSortMode"
+                        title="Cambiar orden de prioridad"
+                        class="px-2.5 py-1.5 rounded-xl border border-outline-variant text-on-surface-variant hover:bg-surface-container-low active:scale-95 transition-all flex items-center gap-1 text-[12px] font-semibold">
+                    <span class="material-symbols-outlined text-[18px]">swap_vert</span>
+                    <span class="hidden sm:inline">@GetSortLabel()</span>
+                </button>
+
+                <button @onclick="LoadOrdersAsync"
+                        title="Actualizar pedidos"
+                        aria-label="Actualizar pedidos"
+                        class="p-2 rounded-full text-on-surface-variant hover:bg-surface-container-low active:scale-95 transition-all flex items-center justify-center">
+                    <span class="material-symbols-outlined text-[20px] @(isRefreshing ? "animate-spin text-primary" : "")">refresh</span>
                 </button>
             </div>
         </div>
 
-        <!-- Pills / Tabs -->
-        <div class="flex gap-2 overflow-x-auto pb-1 hide-scrollbar">
-            <button class="bg-surface-container-high text-on-surface px-4 py-1.5 rounded-full text-sm font-medium whitespace-nowrap">
+        <!-- Functional Filter Pills -->
+        <div class="flex gap-2 overflow-x-auto pb-0.5 no-scrollbar max-w-7xl mx-auto w-full">
+            <button @onclick='() => activeFilter = "Todos"'
+                    class="px-3.5 py-1.5 rounded-full text-[13px] font-semibold whitespace-nowrap transition-all @(activeFilter == "Todos" ? "bg-primary text-on-primary shadow-sm" : "bg-surface-container-low border border-outline-variant/70 text-on-surface-variant")">
                 Todos (@orders.Count)
             </button>
-            <button class="border border-outline text-on-surface-variant px-4 py-1.5 rounded-full text-sm font-medium whitespace-nowrap flex items-center gap-1">
-                <span class="w-2 h-2 rounded-full bg-primary"></span> Listo (@orders.Count(o => o.Status == "Listo"))
+
+            @if (DelayedCount > 0 || activeFilter == "Demora")
+            {
+                <button @onclick='() => activeFilter = "Demora"'
+                        class="px-3.5 py-1.5 rounded-full text-[13px] font-bold whitespace-nowrap transition-all flex items-center gap-1.5 @(activeFilter == "Demora" ? "bg-error text-on-error shadow-sm" : "bg-error-container/50 border border-error/40 text-error")">
+                    <span class="w-2 h-2 rounded-full @(activeFilter == "Demora" ? "bg-white" : "bg-error") animate-pulse"></span>
+                    Demora (@DelayedCount)
+                </button>
+            }
+
+            <button @onclick='() => activeFilter = "Nuevos"'
+                    class="px-3.5 py-1.5 rounded-full text-[13px] font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 @(activeFilter == "Nuevos" ? "bg-error text-on-error shadow-sm" : "bg-surface-container-low border border-outline-variant/70 text-on-surface-variant")">
+                <span class="w-2 h-2 rounded-full @(activeFilter == "Nuevos" ? "bg-white" : "bg-error")"></span>
+                Nuevos (@NewCount)
             </button>
-            <button class="border border-outline text-on-surface-variant px-4 py-1.5 rounded-full text-sm font-medium whitespace-nowrap flex items-center gap-1">
-                <span class="w-2 h-2 rounded-full bg-orange-500"></span> Espera (@orders.Count(o => o.Status == "Preparando"))
+
+            <button @onclick='() => activeFilter = "Preparando"'
+                    class="px-3.5 py-1.5 rounded-full text-[13px] font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 @(activeFilter == "Preparando" ? "bg-orange-500 text-white shadow-sm" : "bg-surface-container-low border border-outline-variant/70 text-on-surface-variant")">
+                <span class="w-2 h-2 rounded-full @(activeFilter == "Preparando" ? "bg-white" : "bg-orange-500")"></span>
+                Preparando (@PreparingCount)
             </button>
-            <button class="border border-outline text-on-surface-variant px-4 py-1.5 rounded-full text-sm font-medium whitespace-nowrap flex items-center gap-1">
-                <span class="w-2 h-2 rounded-full bg-error"></span> Nuevos (@orders.Count(o => o.Status == "Nuevo"))
+
+            <button @onclick='() => activeFilter = "Listos"'
+                    class="px-3.5 py-1.5 rounded-full text-[13px] font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 @(activeFilter == "Listos" ? "bg-[#42615c] text-white shadow-sm" : "bg-surface-container-low border border-outline-variant/70 text-on-surface-variant")">
+                <span class="w-2 h-2 rounded-full @(activeFilter == "Listos" ? "bg-white" : "bg-[#42615c]")"></span>
+                Listos (@ReadyCount)
             </button>
         </div>
     </header>
 
-    <!-- Main Content -->
-    <!-- Main Content -->
-    <main class="flex-grow p-4 overflow-y-auto space-y-6">
+    <!-- Toast / Incoming Order Alert -->
+    @if (!string.IsNullOrEmpty(toastMessage))
+    {
+        <div class="px-4 md:px-6 pt-3 max-w-7xl mx-auto w-full">
+            <div class="rounded-2xl px-4 py-2.5 text-[13px] font-semibold flex items-center justify-between gap-3 border shadow-sm @(toastIsError ? "bg-error-container text-on-error-container border-error/30" : toastIsHighlight ? "bg-primary text-on-primary border-primary" : "bg-primary-fixed/50 text-on-primary-fixed border-primary/25")">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="material-symbols-outlined text-[19px] shrink-0">
+                        @(toastIsError ? "error" : toastIsHighlight ? "notifications_active" : "check_circle")
+                    </span>
+                    <span class="truncate">@toastMessage</span>
+                </div>
+                <button @onclick="() => toastMessage = null" class="opacity-80 hover:opacity-100 shrink-0">
+                    <span class="material-symbols-outlined text-[18px]">close</span>
+                </button>
+            </div>
+        </div>
+    }
+
+    <!-- Resumen de Preparación en Cocina (Cantidades agregadas por plato) -->
+    @if (showPrepSummary && PrepSummary.Count > 0)
+    {
+        <section class="px-4 md:px-6 pt-3 max-w-7xl mx-auto w-full">
+            <div class="bg-surface-container-lowest rounded-2xl border border-surface-variant p-4 shadow-sm space-y-3">
+                <div class="flex items-center justify-between">
+                    <h2 class="font-headline text-[14px] font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-[18px]">soup_kitchen</span>
+                        Total pendiente por preparar
+                    </h2>
+                    <span class="text-[12px] text-outline font-semibold">
+                        @ActiveOrdersCount @(ActiveOrdersCount == 1 ? "comanda" : "comandas")
+                    </span>
+                </div>
+
+                <div class="flex flex-wrap gap-2">
+                    @foreach (var summary in PrepSummary)
+                    {
+                        <div class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-container text-[13px] border border-surface-variant/70">
+                            <span class="font-bold text-primary tabular-nums">@(summary.TotalQuantity)×</span>
+                            <span class="font-semibold text-on-surface">@summary.ProductName</span>
+                            <span class="text-[11px] text-outline">(@summary.CategoryName)</span>
+                        </div>
+                    }
+                </div>
+            </div>
+        </section>
+    }
+
+    <!-- Main KDS Grid -->
+    <main class="flex-grow p-4 md:px-6 max-w-7xl mx-auto w-full space-y-8">
         @{
-            var pedidosActivos = orders.Where(o => o.Status == "Nuevo" || o.Status == "Preparando").ToList();
-            var pedidosRealizados = orders.Where(o => o.Status == "Listo").ToList();
+            var filteredActive = GetFilteredActiveOrders();
+            var filteredReady = GetFilteredReadyOrders();
+            var showActiveSection = activeFilter != "Listos";
+            var showReadySection = activeFilter is "Todos" or "Listos";
         }
 
-        @if (!orders.Any())
+        @if (isLoading)
         {
-            <div class="h-64 flex flex-col items-center justify-center text-center opacity-60">
-                <span class="material-symbols-outlined text-[64px] mb-4">check_circle</span>
-                <h2 class="text-[18px] font-medium">Todo bajo control</h2>
-                <p class="text-[14px]">No hay pedidos pendientes</p>
+            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
+                @for (var i = 0; i < 4; i++)
+                {
+                    <div class="bg-surface-container-lowest rounded-2xl border border-surface-variant p-4 h-60 animate-pulse flex flex-col justify-between">
+                        <div class="flex justify-between">
+                            <div class="h-6 w-28 bg-surface-container rounded-lg"></div>
+                            <div class="h-6 w-14 bg-surface-container rounded-lg"></div>
+                        </div>
+                        <div class="space-y-2">
+                            <div class="h-4 w-full bg-surface-container rounded"></div>
+                            <div class="h-4 w-3/4 bg-surface-container rounded"></div>
+                            <div class="h-4 w-2/3 bg-surface-container rounded"></div>
+                        </div>
+                        <div class="h-11 w-full bg-surface-container rounded-xl"></div>
+                    </div>
+                }
+            </div>
+        }
+        else if (!orders.Any())
+        {
+            <div class="h-72 flex flex-col items-center justify-center text-center opacity-65 space-y-2">
+                <span class="material-symbols-outlined text-[64px] text-primary">check_circle</span>
+                <h2 class="font-headline text-[20px] font-bold">Todo bajo control</h2>
+                <p class="text-[14px] text-on-surface-variant">No hay pedidos pendientes en cocina.</p>
+            </div>
+        }
+        else if ((!showActiveSection || !filteredActive.Any()) && (!showReadySection || !filteredReady.Any()))
+        {
+            <div class="h-60 flex flex-col items-center justify-center text-center opacity-70 space-y-3">
+                <span class="material-symbols-outlined text-[48px] text-outline">filter_list_off</span>
+                <p class="text-[15px] font-medium">No hay pedidos en el filtro "@activeFilter".</p>
+                <button @onclick='() => activeFilter = "Todos"'
+                        class="px-4 py-2 rounded-xl bg-secondary-container text-on-secondary-container text-[13px] font-semibold">
+                    Ver todos (@orders.Count)
+                </button>
             </div>
         }
         else
         {
-            @if (pedidosActivos.Any())
+            @if (showActiveSection && filteredActive.Any())
             {
-                <section>
-                    <h2 class="font-headline text-[18px] font-bold text-on-surface mb-4">Pedidos Activos</h2>
-                    <div class="space-y-4">
-                        @foreach (var order in pedidosActivos)
+                <section class="space-y-4">
+                    <div class="flex items-center justify-between">
+                        <h2 class="font-headline text-[18px] font-bold text-on-surface flex items-center gap-2">
+                            <span>Pedidos Activos</span>
+                            <span class="text-[13px] font-semibold px-2.5 py-0.5 rounded-full bg-surface-container text-on-surface-variant">
+                                @filteredActive.Count
+                            </span>
+                        </h2>
+                        <span class="text-[12px] text-outline font-medium">
+                            Orden: @GetSortLabel()
+                        </span>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 items-start">
+                        @foreach (var order in filteredActive)
                         {
-                            var isNuevo = order.Status == "Nuevo";
-                            var isPreparando = order.Status == "Preparando";
-                            
-                            var borderColor = isNuevo ? "border-l-error" : "border-l-orange-500";
-                            var timeBg = isNuevo ? "bg-error/10 text-error border-error/20" : "bg-orange-500/10 text-orange-600 border-orange-500/20";
-                            var elapsedMinutes = (int)(DateTime.UtcNow - order.CreatedAt).TotalMinutes;
-
-                            <div class="bg-surface-container-lowest rounded-2xl border-l-[6px] @borderColor shadow-sm p-4 relative border-y border-r border-surface-variant">
-                                <div class="flex justify-between items-start mb-4">
-                                    <div class="flex items-center gap-2">
-                                        <h4 class="font-headline text-[20px] font-bold text-on-surface">Mesa @order.TableNumber</h4>
-                                        <span class="text-on-surface-variant text-sm">#@order.Id.ToString().Substring(0,4).ToUpper()</span>
-                                    </div>
-                                    <div class="border @timeBg px-2 py-1 rounded-md text-[14px] font-semibold flex items-center gap-1">
-                                        <span class="material-symbols-outlined text-[16px]">schedule</span>
-                                        <span>@(elapsedMinutes)m</span>
-                                    </div>
-                                </div>
-
-                                <!-- Items -->
-                                <div class="space-y-3 mb-5 border-t border-surface-variant/50 pt-3">
-                                    @foreach(var item in order.Items)
-                                    {
-                                        <div class="flex justify-between items-start text-[15px]">
-                                            <div class="flex gap-2">
-                                                <span class="font-semibold text-on-surface-variant">@(item.Quantity)x</span>
-                                                <div>
-                                                    <span class="text-on-surface">@item.ProductName</span>
-                                                    @if(!string.IsNullOrEmpty(item.Notes)) {
-                                                        <p class="text-[13px] text-outline italic">@item.Notes</p>
-                                                    }
-                                                </div>
-                                            </div>
-                                            <span class="font-medium text-on-surface">@item.UnitPrice.ToString("C0")</span>
-                                        </div>
-                                    }
-                                </div>
-
-                                <!-- Botones de Acción -->
-                                <div class="flex gap-3 justify-end items-center">
-                                    @if (isNuevo)
-                                    {
-                                        <button class="px-4 py-2 text-error font-medium border border-error/30 rounded-xl">Cancelar</button>
-                                        <button class="bg-error text-on-error px-6 py-2.5 rounded-xl font-medium shadow-sm active:scale-95 transition-transform" @onclick='() => CambiarEstado(order.Id, "Preparando")'>
-                                            Comenzar
-                                        </button>
-                                    }
-                                    else if (isPreparando)
-                                    {
-                                        <button class="bg-orange-500 text-white px-6 py-2.5 rounded-xl font-medium shadow-sm active:scale-95 transition-transform w-full sm:w-auto" @onclick='() => CambiarEstado(order.Id, "Listo")'>
-                                            Marcar Listo
-                                        </button>
-                                    }
-                                </div>
-                            </div>
+                            <KitchenTicketCard @key="order.Id"
+                                               Order="order"
+                                               IsBusy="busyOrderIds.Contains(order.Id)"
+                                               DelayThresholdMinutes="KitchenBoardHelper.DefaultDelayThresholdMinutes"
+                                               OnChangeStatus="HandleChangeStatusAsync"
+                                               OnCancelOrder="HandleCancelOrderAsync" />
                         }
                     </div>
                 </section>
             }
 
-            @if (pedidosRealizados.Any())
+            @if (showReadySection && filteredReady.Any())
             {
-                <section class="@(pedidosActivos.Any() ? "mt-8" : "")">
-                    <h2 class="font-headline text-[18px] font-bold text-on-surface mb-4">Pedidos Realizados</h2>
-                    <div class="space-y-4">
-                        @foreach (var order in pedidosRealizados)
-                        {
-                            <div class="bg-surface-container-lowest rounded-2xl border-l-[6px] border-l-[#42615c] shadow-sm p-4 relative border-y border-r border-surface-variant opacity-90">
-                                <div class="flex justify-between items-start mb-4">
-                                    <div class="flex items-center gap-2">
-                                        <h4 class="font-headline text-[20px] font-bold text-on-surface-variant">Mesa @order.TableNumber</h4>
-                                        <span class="text-outline text-sm">#@order.Id.ToString().Substring(0,4).ToUpper()</span>
-                                    </div>
-                                    <div class="bg-[#42615c] text-white px-3 py-1.5 rounded-lg text-[14px] font-semibold flex items-center gap-1 shadow-sm">
-                                        <span class="material-symbols-outlined text-[18px]">check_circle</span>
-                                        <span>Listo</span>
-                                    </div>
-                                </div>
+                <section class="space-y-4">
+                    <div class="flex items-center justify-between">
+                        <h2 class="font-headline text-[18px] font-bold text-on-surface flex items-center gap-2">
+                            <span>Listos para Entregar</span>
+                            <span class="text-[13px] font-semibold px-2.5 py-0.5 rounded-full bg-[#42615c]/15 text-[#42615c]">
+                                @filteredReady.Count
+                            </span>
+                        </h2>
+                    </div>
 
-                                <!-- Items Realizados (Tachados) -->
-                                <div class="space-y-3 border-t border-surface-variant/50 pt-3">
-                                    @foreach(var item in order.Items)
-                                    {
-                                        <div class="flex justify-between items-start text-[15px] text-on-surface-variant line-through decoration-on-surface-variant/50">
-                                            <div class="flex gap-2">
-                                                <span class="font-semibold opacity-70">@(item.Quantity)x</span>
-                                                <div>
-                                                    <span class="">@item.ProductName</span>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    }
-                                </div>
-                            </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 items-start">
+                        @foreach (var order in filteredReady)
+                        {
+                            <KitchenTicketCard @key="order.Id"
+                                               Order="order"
+                                               IsBusy="busyOrderIds.Contains(order.Id)"
+                                               DelayThresholdMinutes="KitchenBoardHelper.DefaultDelayThresholdMinutes"
+                                               OnChangeStatus="HandleChangeStatusAsync"
+                                               OnCancelOrder="HandleCancelOrderAsync" />
                         }
                     </div>
                 </section>
@@ -170,169 +256,253 @@
 </div>
 
 @code {
-    private HubConnection? hubConnection;
-    private List<OrderNotification> orders = new();
-    private System.Threading.Timer? _timer;
+    private List<OrderDto> orders = new();
+    private readonly HashSet<Guid> busyOrderIds = new();
+    private System.Threading.Timer? elapsedTimer;
+
+    private bool isLoading = true;
+    private bool isRefreshing;
+    private bool showPrepSummary = true;
+    private string activeFilter = "Todos";
+    private string sortMode = "priority";
+
+    private string? toastMessage;
+    private bool toastIsError;
+    private bool toastIsHighlight;
+
+    private int NewCount => orders.Count(o => KitchenBoardHelper.NormalizeStatus(o.Status) == "PENDING");
+    private int PreparingCount => orders.Count(o => KitchenBoardHelper.NormalizeStatus(o.Status) == "PREPARING");
+    private int ReadyCount => orders.Count(o => KitchenBoardHelper.NormalizeStatus(o.Status) == "READY");
+    private int ActiveOrdersCount => NewCount + PreparingCount;
+    private int DelayedCount => orders.Count(o => KitchenBoardHelper.IsDelayed(o));
+    private List<KitchenDishSummaryItem> PrepSummary => KitchenBoardHelper.BuildPrepSummary(orders);
 
     protected override async Task OnInitializedAsync()
     {
-        await CargarComandasActivas();
+        await Sound.InitializeAsync();
 
-        hubConnection = new HubConnectionBuilder()
-            .WithUrl(Navigation.ToAbsoluteUri("/orderhub"))
-            .WithAutomaticReconnect()
-            .Build();
+        Realtime.OrderCreated += HandleOrderCreatedRealtime;
+        Realtime.OrderUpdated += HandleOrderUpdatedRealtime;
+        Realtime.OrderStatusChanged += HandleOrderStatusChangedRealtime;
+        Realtime.ConnectionStateChanged += HandleConnectionStateChanged;
 
-        hubConnection.On<Guid, string>("OrderCreated", async (orderId, tableNumber) =>
-        {
-            // Recargar todo para tener los items y fechas correctas
-            await CargarComandasActivas();
-            await InvokeAsync(StateHasChanged);
-        });
+        await LoadOrdersAsync();
+        await Realtime.EnsureStartedAsync();
 
-        hubConnection.On<Guid, string>("OrderStatusChanged", async (orderId, status) =>
-        {
-            var order = orders.FirstOrDefault(o => o.Id == orderId);
-            if (order != null)
-            {
-                if (status == "Delivered")
-                {
-                    orders.Remove(order);
-                }
-                else
-                {
-                    order.Status = status == "Preparing" ? "Preparando" : (status == "Ready" ? "Listo" : status);
-                }
-                await InvokeAsync(StateHasChanged);
-            }
-        });
-
-        await hubConnection.StartAsync();
-
-        // Timer para actualizar el "minuto transcurrido" cada 30 segundos
-        _timer = new System.Threading.Timer(_ => 
+        elapsedTimer = new System.Threading.Timer(_ =>
         {
             InvokeAsync(StateHasChanged);
-        }, null, 0, 30000);
+        }, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
     }
 
-    private async Task CargarComandasActivas()
+    private async Task LoadOrdersAsync()
     {
+        isRefreshing = !isLoading;
         try
         {
-            var request = new { query = "{ activeOrders { id tableNumber status createdAt items { quantity unitPrice notes product { name } } } }" };
-            var response = await Http.PostAsJsonAsync("/graphql", request);
-            
-            if (response.IsSuccessStatusCode)
-            {
-                var result = await response.Content.ReadFromJsonAsync<GraphQLResponse>();
-                if (result?.Data?.ActiveOrders != null)
-                {
-                    orders = result.Data.ActiveOrders.Select(o => new OrderNotification
-                    {
-                        Id = o.Id,
-                        TableNumber = o.TableNumber,
-                        Status = o.Status == "PENDING" ? "Nuevo" : (o.Status == "PREPARING" ? "Preparando" : "Listo"),
-                        CreatedAt = o.CreatedAt.ToUniversalTime(),
-                        Items = o.Items?.Select(i => new OrderItemNotification {
-                            Quantity = i.Quantity,
-                            UnitPrice = i.UnitPrice,
-                            Notes = i.Notes,
-                            ProductName = i.Product?.Name ?? "Producto Desconocido"
-                        }).ToList() ?? new List<OrderItemNotification>()
-                    }).OrderBy(o => o.CreatedAt).ToList();
-                }
-            }
+            orders = await Api.GetActiveOrdersAsync();
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error cargando ordenes: {ex.Message}");
+            ShowToast($"Error cargando comandas: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            isLoading = false;
+            isRefreshing = false;
         }
     }
 
-    private async Task CambiarEstado(Guid orderId, string nuevoEstado)
+    private List<OrderDto> GetFilteredActiveOrders()
     {
-        var order = orders.FirstOrDefault(o => o.Id == orderId);
-        if (order != null)
-        {
-            order.Status = nuevoEstado;
-            StateHasChanged(); 
-        }
+        IEnumerable<OrderDto> query = orders.Where(o =>
+            KitchenBoardHelper.NormalizeStatus(o.Status) is "PENDING" or "PREPARING");
 
-        string graphqlStatus = nuevoEstado == "Preparando" ? "PREPARING" : "READY";
-        
-        var request = new
+        query = activeFilter switch
         {
-            query = $"mutation {{ updateOrderStatus(orderId: \"{orderId}\", newStatus: {graphqlStatus}) }}"
+            "Demora" => query.Where(o => KitchenBoardHelper.IsDelayed(o)),
+            "Nuevos" => query.Where(o => KitchenBoardHelper.NormalizeStatus(o.Status) == "PENDING"),
+            "Preparando" => query.Where(o => KitchenBoardHelper.NormalizeStatus(o.Status) == "PREPARING"),
+            _ => query
         };
 
+        return KitchenBoardHelper.SortOrders(query, sortMode);
+    }
+
+    private List<OrderDto> GetFilteredReadyOrders()
+    {
+        var ready = orders.Where(o => KitchenBoardHelper.NormalizeStatus(o.Status) == "READY");
+        return ready.OrderByDescending(o => o.ReadyAt ?? o.CreatedAt).ToList();
+    }
+
+    private async Task HandleChangeStatusAsync((Guid OrderId, string NewGraphQlStatus) args)
+    {
+        var (orderId, newStatus) = args;
+        if (!busyOrderIds.Add(orderId))
+            return;
+
+        var target = orders.FirstOrDefault(o => o.Id == orderId);
+        var previousStatus = target?.Status;
+
+        // Actualización optimista
+        if (target != null)
+        {
+            if (newStatus == "DELIVERED")
+            {
+                orders.Remove(target);
+            }
+            else
+            {
+                target.Status = newStatus;
+                if (newStatus == "READY")
+                    target.ReadyAt = DateTime.UtcNow;
+            }
+            StateHasChanged();
+        }
+
         try
         {
-            await Http.PostAsJsonAsync("/graphql", request);
+            await Api.UpdateOrderStatusAsync(orderId, newStatus);
+
+            if (newStatus == "DELIVERED" && target != null)
+            {
+                ShowToast($"Mesa {target.TableNumber} entregada y cerrada.", isError: false);
+            }
+        }
+        catch (GraphQlClientException ex)
+        {
+            ShowToast(ex.Message, isError: true);
+            await LoadOrdersAsync();
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error actualizando estado: {ex.Message}");
+            if (target != null && previousStatus != null)
+                target.Status = previousStatus;
+
+            ShowToast($"Error actualizando pedido: {ex.Message}", isError: true);
+            await LoadOrdersAsync();
         }
-    }
-
-    public bool IsConnected => hubConnection?.State == HubConnectionState.Connected;
-
-    public async ValueTask DisposeAsync()
-    {
-        _timer?.Dispose();
-        if (hubConnection is not null)
+        finally
         {
-            await hubConnection.DisposeAsync();
+            busyOrderIds.Remove(orderId);
         }
     }
 
-    private class OrderNotification
+    private async Task HandleCancelOrderAsync(Guid orderId)
     {
-        public Guid Id { get; set; }
-        public string TableNumber { get; set; } = string.Empty;
-        public string Status { get; set; } = "Nuevo";
-        public DateTime CreatedAt { get; set; }
-        public List<OrderItemNotification> Items { get; set; } = new();
+        if (!busyOrderIds.Add(orderId))
+            return;
+
+        var target = orders.FirstOrDefault(o => o.Id == orderId);
+
+        try
+        {
+            await Api.CancelOrderAsync(orderId);
+            if (target != null)
+            {
+                orders.Remove(target);
+                ShowToast($"Pedido de Mesa {target.TableNumber} cancelado.", isError: false);
+            }
+        }
+        catch (GraphQlClientException ex)
+        {
+            ShowToast(ex.Message, isError: true);
+            await LoadOrdersAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"Error cancelando pedido: {ex.Message}", isError: true);
+            await LoadOrdersAsync();
+        }
+        finally
+        {
+            busyOrderIds.Remove(orderId);
+        }
     }
 
-    private class OrderItemNotification
+    private async Task HandleOrderCreatedRealtime(Guid orderId, string tableNumber)
     {
-        public int Quantity { get; set; }
-        public decimal UnitPrice { get; set; }
-        public string? Notes { get; set; }
-        public string ProductName { get; set; } = string.Empty;
+        await LoadOrdersAsync();
+        await Sound.PlayNewOrderAsync();
+        ShowToast($"Nueva comanda recibida: Mesa {tableNumber}", isError: false, isHighlight: true);
+        await InvokeAsync(StateHasChanged);
     }
 
-    private class GraphQLResponse
+    private async Task HandleOrderUpdatedRealtime(Guid orderId, string tableNumber)
     {
-        public GraphQLData? Data { get; set; }
+        await LoadOrdersAsync();
+        await Sound.PlayOrderUpdatedAsync();
+        ShowToast($"Platos agregados a la comanda de Mesa {tableNumber}", isError: false, isHighlight: true);
+        await InvokeAsync(StateHasChanged);
     }
 
-    private class GraphQLData
+    private async Task HandleOrderStatusChangedRealtime(Guid orderId, string status)
     {
-        public List<OrderDto>? ActiveOrders { get; set; }
+        var normalized = KitchenBoardHelper.NormalizeStatus(status);
+        var order = orders.FirstOrDefault(o => o.Id == orderId);
+
+        if (order != null)
+        {
+            if (normalized is "DELIVERED" or "CANCELLED")
+            {
+                orders.Remove(order);
+            }
+            else
+            {
+                order.Status = normalized;
+                if (normalized == "READY")
+                    order.ReadyAt ??= DateTime.UtcNow;
+            }
+            await InvokeAsync(StateHasChanged);
+        }
+        else if (normalized is "PENDING" or "PREPARING" or "READY")
+        {
+            await LoadOrdersAsync();
+            await InvokeAsync(StateHasChanged);
+        }
     }
 
-    private class OrderDto
+    private void HandleConnectionStateChanged()
     {
-        public Guid Id { get; set; }
-        public string TableNumber { get; set; } = string.Empty;
-        public string Status { get; set; } = string.Empty;
-        public DateTime CreatedAt { get; set; }
-        public List<OrderItemDto>? Items { get; set; }
+        InvokeAsync(StateHasChanged);
     }
 
-    private class OrderItemDto
+    private async Task ToggleSoundAsync()
     {
-        public int Quantity { get; set; }
-        public decimal UnitPrice { get; set; }
-        public string? Notes { get; set; }
-        public ProductDto? Product { get; set; }
+        var muted = await Sound.ToggleMuteAsync();
+        ShowToast(muted ? "Alertas sonoras silenciadas." : "Alertas sonoras activadas.", isError: false);
     }
 
-    private class ProductDto
+    private void CycleSortMode()
     {
-        public string Name { get; set; } = string.Empty;
+        sortMode = sortMode switch
+        {
+            "priority" => "oldest",
+            "oldest" => "newest",
+            _ => "priority"
+        };
+    }
+
+    private string GetSortLabel() => sortMode switch
+    {
+        "priority" => "Prioridad",
+        "newest" => "Recientes",
+        _ => "Antiguos"
+    };
+
+    private void ShowToast(string message, bool isError = false, bool isHighlight = false)
+    {
+        toastMessage = message;
+        toastIsError = isError;
+        toastIsHighlight = isHighlight;
+    }
+
+    public void Dispose()
+    {
+        elapsedTimer?.Dispose();
+        Realtime.OrderCreated -= HandleOrderCreatedRealtime;
+        Realtime.OrderUpdated -= HandleOrderUpdatedRealtime;
+        Realtime.OrderStatusChanged -= HandleOrderStatusChangedRealtime;
+        Realtime.ConnectionStateChanged -= HandleConnectionStateChanged;
     }
 }
