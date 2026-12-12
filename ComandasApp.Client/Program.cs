@@ -11,5 +11,6 @@ builder.Services.AddScoped(sp => new HttpClient { BaseAddress = new Uri(builder.
 builder.Services.AddScoped<GraphQlClientService>();
 builder.Services.AddScoped<ComandasApiService>();
 builder.Services.AddScoped<OrderRealtimeService>();
+builder.Services.AddScoped<KitchenSoundService>();
 
 await builder.Build().RunAsync();
