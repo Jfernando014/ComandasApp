@@ -1,0 +1,271 @@
+@using System.Globalization
+
+@{
+    var normalizedStatus = KitchenBoardHelper.NormalizeStatus(Order.Status);
+    var isNuevo = normalizedStatus == "PENDING";
+    var isPreparando = normalizedStatus == "PREPARING";
+    var isListo = normalizedStatus == "READY";
+    var isDelayed = KitchenBoardHelper.IsDelayed(Order, DelayThresholdMinutes);
+    var elapsedMinutes = KitchenBoardHelper.GetElapsedMinutes(Order.CreatedAt);
+    var orderCode = Order.OrderNumber > 0
+        ? $"#{Order.OrderNumber}"
+        : $"#{Order.Id.ToString()[..4].ToUpperInvariant()}";
+
+    var borderColor = isListo
+        ? "border-l-[#42615c]"
+        : isDelayed
+            ? "border-l-error ring-2 ring-error/25"
+            : isNuevo
+                ? "border-l-error"
+                : "border-l-orange-500";
+
+    var cardBg = isListo
+        ? "bg-surface-container-lowest opacity-95"
+        : isDelayed
+            ? "bg-error-container/10"
+            : "bg-surface-container-lowest";
+
+    var groupedPlates = Order.Items
+        .Where(i => i.PlateNumber.HasValue)
+        .GroupBy(i => i.PlateNumber!.Value)
+        .OrderBy(g => g.Key)
+        .ToList();
+
+    var ungroupedItems = Order.Items
+        .Where(i => !i.PlateNumber.HasValue)
+        .ToList();
+}
+
+<article class="@cardBg rounded-2xl border-l-[6px] @borderColor shadow-sm p-4 relative border-y border-r border-surface-variant flex flex-col justify-between gap-4 transition-all">
+    <div class="space-y-3">
+        <!-- Ticket Header -->
+        <div class="flex justify-between items-start gap-2">
+            <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <h4 class="font-headline text-[20px] font-bold leading-none @(isListo ? "text-on-surface-variant" : "text-on-surface")">
+                        Mesa @Order.TableNumber
+                    </h4>
+                    <span class="text-outline text-[13px] font-semibold">@orderCode</span>
+                </div>
+                <div class="flex items-center gap-2 mt-1.5 text-[12px] text-on-surface-variant">
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container font-semibold">
+                        <span class="material-symbols-outlined text-[14px]">group</span>
+                        @Order.GuestCount Pax
+                    </span>
+                    @if (groupedPlates.Count > 0)
+                    {
+                        <span class="font-medium text-outline">
+                            @groupedPlates.Count @(groupedPlates.Count == 1 ? "plato" : "platos")
+                        </span>
+                    }
+                </div>
+            </div>
+
+            <!-- Timer / Status Pill -->
+            @if (isListo)
+            {
+                <div class="bg-[#42615c] text-white px-3 py-1.5 rounded-lg text-[13px] font-semibold flex items-center gap-1 shadow-sm shrink-0">
+                    <span class="material-symbols-outlined text-[16px]">check_circle</span>
+                    <span>Listo</span>
+                </div>
+            }
+            else if (isDelayed)
+            {
+                <div class="bg-error text-on-error px-2.5 py-1.5 rounded-lg text-[13px] font-bold flex items-center gap-1.5 shadow-sm shrink-0 tabular-nums">
+                    <span class="w-2 h-2 rounded-full bg-white animate-ping"></span>
+                    <span>DEMORA • @(elapsedMinutes)m</span>
+                </div>
+            }
+            else if (isNuevo)
+            {
+                <div class="border bg-error/10 text-error border-error/25 px-2.5 py-1 rounded-lg text-[13px] font-bold flex items-center gap-1 shrink-0 tabular-nums">
+                    <span class="material-symbols-outlined text-[15px]">schedule</span>
+                    <span>@(elapsedMinutes)m</span>
+                </div>
+            }
+            else
+            {
+                <div class="border bg-orange-500/10 text-orange-700 border-orange-500/25 px-2.5 py-1 rounded-lg text-[13px] font-bold flex items-center gap-1 shrink-0 tabular-nums">
+                    <span class="material-symbols-outlined text-[15px]">skillet</span>
+                    <span>@(elapsedMinutes)m</span>
+                </div>
+            }
+        </div>
+
+        <!-- Order-Level Notes -->
+        @if (!string.IsNullOrWhiteSpace(Order.Notes))
+        {
+            <div class="rounded-xl bg-tertiary-fixed/50 border border-tertiary/20 px-3 py-2 text-[13px] font-semibold text-on-tertiary-fixed flex items-start gap-2">
+                <span class="material-symbols-outlined text-[17px] text-tertiary shrink-0 mt-0.5">priority_high</span>
+                <span>@Order.Notes</span>
+            </div>
+        }
+
+        <!-- Items grouped by PlateNumber (Menú del Día) -->
+        <div class="space-y-2.5 border-t border-surface-variant/60 pt-3">
+            @foreach (var plateGroup in groupedPlates)
+            {
+                var plateNotes = plateGroup
+                    .Where(i => !string.IsNullOrWhiteSpace(i.Notes))
+                    .Select(i => i.Notes!.Trim())
+                    .Distinct()
+                    .ToList();
+
+                <div class="rounded-xl px-3 py-2.5 @(isListo ? "bg-surface-container-low/50" : "bg-surface-container-low border border-surface-variant/60")">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-[11px] font-bold uppercase tracking-wider @(isListo ? "text-outline" : "text-primary")">
+                            Plato #@plateGroup.Key
+                        </span>
+                    </div>
+
+                    <div class="space-y-1">
+                        @foreach (var item in plateGroup)
+                        {
+                            <div class="flex items-baseline justify-between gap-2 text-[14px] @(isListo ? "text-on-surface-variant line-through decoration-on-surface-variant/50" : "text-on-surface")">
+                                <div class="flex items-baseline gap-1.5 min-w-0">
+                                    <span class="font-bold text-on-surface-variant shrink-0">@(item.Quantity)x</span>
+                                    <span class="font-medium">@item.ProductName</span>
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(item.CategoryName))
+                                {
+                                    <span class="text-[11px] text-outline shrink-0">@item.CategoryName</span>
+                                }
+                            </div>
+                        }
+                    </div>
+
+                    @if (plateNotes.Count > 0 && !isListo)
+                    {
+                        <div class="mt-2 pt-1.5 border-t border-surface-variant/60 flex items-start gap-1.5 text-[12px] font-bold text-tertiary">
+                            <span class="material-symbols-outlined text-[15px] shrink-0">edit_note</span>
+                            <span>@string.Join(" • ", plateNotes)</span>
+                        </div>
+                    }
+                </div>
+            }
+
+            <!-- Legacy / Ungrouped Items -->
+            @if (ungroupedItems.Count > 0)
+            {
+                <div class="space-y-2">
+                    @foreach (var item in ungroupedItems)
+                    {
+                        <div class="flex justify-between items-start gap-2 text-[15px] @(isListo ? "text-on-surface-variant line-through decoration-on-surface-variant/50" : "text-on-surface")">
+                            <div class="flex gap-2 min-w-0">
+                                <span class="font-bold text-on-surface-variant shrink-0">@(item.Quantity)x</span>
+                                <div class="min-w-0">
+                                    <span class="font-medium">@item.ProductName</span>
+                                    @if (!string.IsNullOrWhiteSpace(item.Notes) && !isListo)
+                                    {
+                                        <p class="text-[12px] font-bold text-tertiary">@item.Notes</p>
+                                    }
+                                </div>
+                            </div>
+                            @if (item.UnitPrice > 0 && !isListo)
+                            {
+                                <span class="text-[13px] font-semibold text-on-surface-variant shrink-0">
+                                    @FormatCop(item.UnitPrice * item.Quantity)
+                                </span>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+
+    <!-- Action Footer -->
+    <div class="pt-2 border-t border-surface-variant/50">
+        @if (confirmingCancel)
+        {
+            <div class="rounded-xl bg-error-container/70 p-2.5 flex items-center justify-between gap-2">
+                <span class="text-[13px] font-bold text-on-error-container">¿Cancelar pedido?</span>
+                <div class="flex items-center gap-1.5">
+                    <button @onclick="() => confirmingCancel = false"
+                            disabled="@IsBusy"
+                            class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface text-[12px] font-semibold">
+                        No
+                    </button>
+                    <button @onclick="ConfirmCancelAsync"
+                            disabled="@IsBusy"
+                            class="px-3 py-1.5 rounded-lg bg-error text-on-error text-[12px] font-bold active:scale-95">
+                        Sí, cancelar
+                    </button>
+                </div>
+            </div>
+        }
+        else if (isNuevo)
+        {
+            <div class="flex gap-2.5 items-center">
+                <button @onclick="() => confirmingCancel = true"
+                        disabled="@IsBusy"
+                        class="min-h-[46px] px-4 py-2 text-error font-semibold text-[14px] border border-error/35 rounded-xl hover:bg-error-container/30 active:scale-95 transition-all disabled:opacity-50">
+                    Cancelar
+                </button>
+                <button @onclick='() => ChangeStatusAsync("PREPARING")'
+                        disabled="@IsBusy"
+                        class="min-h-[46px] flex-1 bg-error text-on-error px-5 py-2.5 rounded-xl font-semibold text-[14px] shadow-sm active:scale-95 transition-all flex items-center justify-center gap-1.5 disabled:opacity-50">
+                    <span class="material-symbols-outlined text-[19px]">local_fire_department</span>
+                    <span>Comenzar</span>
+                </button>
+            </div>
+        }
+        else if (isPreparando)
+        {
+            <div class="flex gap-2.5 items-center">
+                <button @onclick="() => confirmingCancel = true"
+                        disabled="@IsBusy"
+                        title="Cancelar pedido"
+                        aria-label="Cancelar pedido"
+                        class="min-h-[46px] w-12 flex items-center justify-center text-error border border-error/30 rounded-xl hover:bg-error-container/30 active:scale-95 transition-all disabled:opacity-50">
+                    <span class="material-symbols-outlined text-[20px]">close</span>
+                </button>
+                <button @onclick='() => ChangeStatusAsync("READY")'
+                        disabled="@IsBusy"
+                        class="min-h-[46px] flex-1 bg-orange-500 hover:bg-orange-600 text-white px-5 py-2.5 rounded-xl font-semibold text-[14px] shadow-sm active:scale-95 transition-all flex items-center justify-center gap-1.5 disabled:opacity-50">
+                    <span class="material-symbols-outlined text-[19px]">check_circle</span>
+                    <span>Marcar Listo</span>
+                </button>
+            </div>
+        }
+        else if (isListo)
+        {
+            <button @onclick='() => ChangeStatusAsync("DELIVERED")'
+                    disabled="@IsBusy"
+                    class="min-h-[46px] w-full bg-primary hover:bg-primary-container text-on-primary px-5 py-2.5 rounded-xl font-semibold text-[14px] shadow-sm active:scale-95 transition-all flex items-center justify-center gap-1.5 disabled:opacity-50">
+                <span class="material-symbols-outlined text-[19px]">room_service</span>
+                <span>Entregar y Cerrar</span>
+            </button>
+        }
+    </div>
+</article>
+
+@code {
+    private static readonly CultureInfo EsCoCulture = new("es-CO");
+
+    [Parameter, EditorRequired] public OrderDto Order { get; set; } = default!;
+    [Parameter] public bool IsBusy { get; set; }
+    [Parameter] public int DelayThresholdMinutes { get; set; } = KitchenBoardHelper.DefaultDelayThresholdMinutes;
+    [Parameter] public EventCallback<(Guid OrderId, string NewGraphQlStatus)> OnChangeStatus { get; set; }
+    [Parameter] public EventCallback<Guid> OnCancelOrder { get; set; }
+
+    private bool confirmingCancel;
+
+    private async Task ChangeStatusAsync(string graphqlStatus)
+    {
+        confirmingCancel = false;
+        await OnChangeStatus.InvokeAsync((Order.Id, graphqlStatus));
+    }
+
+    private async Task ConfirmCancelAsync()
+    {
+        confirmingCancel = false;
+        await OnCancelOrder.InvokeAsync(Order.Id);
+    }
+
+    private static string FormatCop(decimal amount)
+    {
+        var rounded = Math.Round(amount, 0, MidpointRounding.AwayFromZero);
+        return "$" + rounded.ToString("N0", EsCoCulture);
+    }
+}
