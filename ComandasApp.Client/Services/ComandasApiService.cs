@@ -72,6 +72,52 @@ namespace ComandasApp.Client.Services
             return await response.Content.ReadFromJsonAsync<DailyMenuDto>(cancellationToken: cancellationToken);
         }
 
+        public async Task<List<OrderDto>> GetActiveOrdersAsync(CancellationToken cancellationToken = default)
+        {
+            const string query = """
+                query GetActiveOrders {
+                  activeOrders {
+                    id
+                    orderNumber
+                    tableId
+                    tableNumber
+                    customerName
+                    guestCount
+                    notes
+                    status
+                    createdAt
+                    startedPreparingAt
+                    readyAt
+                    totalAmount
+                    items {
+                      id
+                      productId
+                      quantity
+                      unitPrice
+                      notes
+                      plateNumber
+                      product {
+                        name
+                        category {
+                          name
+                        }
+                      }
+                    }
+                  }
+                }
+                """;
+
+            var data = await _graphQl.SendAsync<ActiveOrdersQueryResponse>(
+                query,
+                variables: null,
+                cancellationToken);
+
+            return data.ActiveOrders?
+                .Select(MapOrder)
+                .OrderBy(o => o.CreatedAt)
+                .ToList() ?? new List<OrderDto>();
+        }
+
         public async Task<OrderDto?> GetOrderByIdAsync(Guid orderId, CancellationToken cancellationToken = default)
         {
             const string query = """
@@ -113,9 +159,11 @@ namespace ComandasApp.Client.Services
                 cancellationToken);
 
             var raw = data.OrderById;
-            if (raw is null)
-                return null;
+            return raw is null ? null : MapOrder(raw);
+        }
 
+        private static OrderDto MapOrder(RawOrder raw)
+        {
             return new OrderDto
             {
                 Id = raw.Id,
@@ -127,9 +175,9 @@ namespace ComandasApp.Client.Services
                 Notes = raw.Notes,
                 Status = raw.Status,
                 TotalAmount = raw.TotalAmount,
-                CreatedAt = raw.CreatedAt,
-                StartedPreparingAt = raw.StartedPreparingAt,
-                ReadyAt = raw.ReadyAt,
+                CreatedAt = raw.CreatedAt.ToUniversalTime(),
+                StartedPreparingAt = raw.StartedPreparingAt?.ToUniversalTime(),
+                ReadyAt = raw.ReadyAt?.ToUniversalTime(),
                 Items = raw.Items?.Select(i => new OrderItemDto
                 {
                     Id = i.Id,
@@ -253,6 +301,11 @@ namespace ComandasApp.Client.Services
         private class TablesQueryResponse
         {
             public List<TableDto>? Tables { get; set; }
+        }
+
+        private class ActiveOrdersQueryResponse
+        {
+            public List<RawOrder>? ActiveOrders { get; set; }
         }
 
         private class OrderByIdQueryResponse
