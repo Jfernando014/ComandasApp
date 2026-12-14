@@ -1,5 +1,18 @@
 namespace ComandasApp.Contracts.Orders
 {
+    public class PaymentDto
+    {
+        public Guid Id { get; set; }
+        public Guid OrderId { get; set; }
+        public decimal Amount { get; set; }
+        public decimal? AmountReceived { get; set; }
+        public decimal ChangeAmount { get; set; }
+        public string Method { get; set; } = string.Empty;
+        public string MethodLabel { get; set; } = string.Empty;
+        public string? Reference { get; set; }
+        public DateTime PaidAt { get; set; }
+    }
+
     public class OrderDto
     {
         public Guid Id { get; set; }
@@ -14,6 +27,10 @@ namespace ComandasApp.Contracts.Orders
         public DateTime CreatedAt { get; set; }
         public DateTime? StartedPreparingAt { get; set; }
         public DateTime? ReadyAt { get; set; }
+        public DateTime? DeliveredAt { get; set; }
+        public DateTime? CancelledAt { get; set; }
+        public bool IsPaid { get; set; }
+        public PaymentDto? Payment { get; set; }
         public List<OrderItemDto> Items { get; set; } = new();
     }
 
