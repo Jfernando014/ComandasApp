@@ -18,6 +18,8 @@ namespace ComandasApp.Domain.Entities
         public DateTime? DeliveredAt { get; private set; }
         public DateTime? CancelledAt { get; private set; }
         public OrderStatus Status { get; private set; }
+        public Payment? Payment { get; private set; }
+        public bool IsPaid => Payment != null;
 
         private readonly List<OrderItem> _items = new();
         public IReadOnlyCollection<OrderItem> Items => _items.AsReadOnly();
@@ -158,11 +160,43 @@ namespace ComandasApp.Domain.Entities
             if (Status == OrderStatus.Delivered || Status == OrderStatus.Ready)
                 throw new DomainException("No se puede cancelar un pedido que ya está listo o fue entregado.");
 
+            if (Payment != null)
+                throw new DomainException("No se puede cancelar un pedido que ya fue pagado.");
+
             if (Status == OrderStatus.Cancelled)
                 return;
 
             Status = OrderStatus.Cancelled;
             CancelledAt ??= DateTime.UtcNow;
+        }
+
+        public Payment CompleteWithPayment(
+            PaymentMethod method,
+            decimal? amountReceived = null,
+            string? reference = null)
+        {
+            if (Status == OrderStatus.Cancelled)
+                throw new DomainException("No se puede registrar pago sobre un pedido cancelado.");
+
+            if (Payment != null)
+                throw new DomainException("Este pedido ya tiene un pago registrado.");
+
+            if (_items.Count == 0)
+                throw new DomainException("No se puede cobrar un pedido sin productos.");
+
+            var payment = Payment.Create(Id, GetTotalAmount(), method, amountReceived, reference);
+            Payment = payment;
+
+            var now = DateTime.UtcNow;
+            if (Status != OrderStatus.Delivered)
+            {
+                StartedPreparingAt ??= now;
+                ReadyAt ??= now;
+                DeliveredAt ??= now;
+                Status = OrderStatus.Delivered;
+            }
+
+            return payment;
         }
     }
 }
