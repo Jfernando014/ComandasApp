@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using ComandasApp.Contracts.Analytics;
 using ComandasApp.Contracts.Menu;
 using ComandasApp.Contracts.Orders;
 using ComandasApp.Contracts.Tables;
@@ -88,7 +89,20 @@ namespace ComandasApp.Client.Services
                     createdAt
                     startedPreparingAt
                     readyAt
+                    deliveredAt
+                    cancelledAt
+                    isPaid
                     totalAmount
+                    payment {
+                      id
+                      orderId
+                      amount
+                      amountReceived
+                      changeAmount
+                      method
+                      reference
+                      paidAt
+                    }
                     items {
                       id
                       productId
@@ -134,7 +148,20 @@ namespace ComandasApp.Client.Services
                     createdAt
                     startedPreparingAt
                     readyAt
+                    deliveredAt
+                    cancelledAt
+                    isPaid
                     totalAmount
+                    payment {
+                      id
+                      orderId
+                      amount
+                      amountReceived
+                      changeAmount
+                      method
+                      reference
+                      paidAt
+                    }
                     items {
                       id
                       productId
@@ -178,6 +205,21 @@ namespace ComandasApp.Client.Services
                 CreatedAt = raw.CreatedAt.ToUniversalTime(),
                 StartedPreparingAt = raw.StartedPreparingAt?.ToUniversalTime(),
                 ReadyAt = raw.ReadyAt?.ToUniversalTime(),
+                DeliveredAt = raw.DeliveredAt?.ToUniversalTime(),
+                CancelledAt = raw.CancelledAt?.ToUniversalTime(),
+                IsPaid = raw.IsPaid || raw.Payment != null,
+                Payment = raw.Payment is null ? null : new PaymentDto
+                {
+                    Id = raw.Payment.Id,
+                    OrderId = raw.Payment.OrderId,
+                    Amount = raw.Payment.Amount,
+                    AmountReceived = raw.Payment.AmountReceived,
+                    ChangeAmount = raw.Payment.ChangeAmount,
+                    Method = raw.Payment.Method,
+                    MethodLabel = FormatPaymentMethodLabel(raw.Payment.Method),
+                    Reference = raw.Payment.Reference,
+                    PaidAt = raw.Payment.PaidAt.ToUniversalTime()
+                },
                 Items = raw.Items?.Select(i => new OrderItemDto
                 {
                     Id = i.Id,
@@ -298,6 +340,162 @@ namespace ComandasApp.Client.Services
             return data.CancelOrder;
         }
 
+        public async Task<PaymentDto> PayAndCloseOrderAsync(
+            Guid orderId,
+            string graphqlPaymentMethod,
+            decimal? amountReceived = null,
+            string? reference = null,
+            CancellationToken cancellationToken = default)
+        {
+            const string mutation = """
+                mutation PayAndCloseOrder($input: PayAndCloseOrderCommandInput!) {
+                  payAndCloseOrder(input: $input) {
+                    id
+                    orderId
+                    amount
+                    amountReceived
+                    changeAmount
+                    method
+                    methodLabel
+                    reference
+                    paidAt
+                  }
+                }
+                """;
+
+            var input = new
+            {
+                orderId,
+                method = graphqlPaymentMethod,
+                amountReceived,
+                reference
+            };
+
+            var data = await _graphQl.SendAsync<PayOrderMutationResponse>(
+                mutation,
+                new { input },
+                cancellationToken);
+
+            return data.PayAndCloseOrder!;
+        }
+
+        public async Task<OrderHistoryDayDto> GetOrderHistoryAsync(
+            DateOnly? date = null,
+            CancellationToken cancellationToken = default)
+        {
+            const string query = """
+                query GetOrderHistory($date: Date) {
+                  orderHistory(date: $date) {
+                    date
+                    totalOrders
+                    paidOrders
+                    cancelledOrders
+                    totalRevenue
+                    cashTotal
+                    cardTotal
+                    transferTotal
+                    orders {
+                      id
+                      orderNumber
+                      tableId
+                      tableNumber
+                      customerName
+                      guestCount
+                      notes
+                      status
+                      totalAmount
+                      createdAt
+                      deliveredAt
+                      cancelledAt
+                      isPaid
+                      payment {
+                        id
+                        orderId
+                        amount
+                        amountReceived
+                        changeAmount
+                        method
+                        methodLabel
+                        reference
+                        paidAt
+                      }
+                      items {
+                        id
+                        productId
+                        productName
+                        categoryName
+                        quantity
+                        unitPrice
+                        notes
+                        plateNumber
+                      }
+                    }
+                  }
+                }
+                """;
+
+            var data = await _graphQl.SendAsync<OrderHistoryQueryResponse>(
+                query,
+                new { date = date?.ToString("yyyy-MM-dd") },
+                cancellationToken);
+
+            return data.OrderHistory ?? new OrderHistoryDayDto();
+        }
+
+        public async Task<WeeklySalesStatsDto> GetWeeklySalesStatsAsync(
+            DateOnly? referenceDate = null,
+            CancellationToken cancellationToken = default)
+        {
+            const string query = """
+                query GetWeeklySalesStats($referenceDate: Date) {
+                  weeklySalesStats(referenceDate: $referenceDate) {
+                    weekStart
+                    weekEnd
+                    totalOrders
+                    totalRevenue
+                    previousWeekOrders
+                    previousWeekRevenue
+                    ordersChangePercent
+                    revenueChangePercent
+                    peakHourWindow
+                    peakStatusLabel
+                    starDish {
+                      productName
+                      categoryName
+                      unitsSold
+                    }
+                    dailySeries {
+                      date
+                      dayLabel
+                      revenue
+                      orderCount
+                    }
+                    paymentBreakdown {
+                      method
+                      methodLabel
+                      orderCount
+                      totalAmount
+                    }
+                  }
+                }
+                """;
+
+            var data = await _graphQl.SendAsync<WeeklySalesStatsQueryResponse>(
+                query,
+                new { referenceDate = referenceDate?.ToString("yyyy-MM-dd") },
+                cancellationToken);
+
+            return data.WeeklySalesStats ?? new WeeklySalesStatsDto();
+        }
+
+        private static string FormatPaymentMethodLabel(string? method) => (method ?? string.Empty).ToUpperInvariant() switch
+        {
+            "CASH" => "Efectivo",
+            "CARD" => "Tarjeta",
+            "TRANSFER" => "Transferencia",
+            _ => method ?? string.Empty
+        };
+
         private class TablesQueryResponse
         {
             public List<TableDto>? Tables { get; set; }
@@ -327,7 +525,23 @@ namespace ComandasApp.Client.Services
             public DateTime CreatedAt { get; set; }
             public DateTime? StartedPreparingAt { get; set; }
             public DateTime? ReadyAt { get; set; }
+            public DateTime? DeliveredAt { get; set; }
+            public DateTime? CancelledAt { get; set; }
+            public bool IsPaid { get; set; }
+            public RawPayment? Payment { get; set; }
             public List<RawOrderItem>? Items { get; set; }
+        }
+
+        private class RawPayment
+        {
+            public Guid Id { get; set; }
+            public Guid OrderId { get; set; }
+            public decimal Amount { get; set; }
+            public decimal? AmountReceived { get; set; }
+            public decimal ChangeAmount { get; set; }
+            public string Method { get; set; } = string.Empty;
+            public string? Reference { get; set; }
+            public DateTime PaidAt { get; set; }
         }
 
         private class RawOrderItem
@@ -370,6 +584,21 @@ namespace ComandasApp.Client.Services
         private class CancelOrderMutationResponse
         {
             public bool CancelOrder { get; set; }
+        }
+
+        private class PayOrderMutationResponse
+        {
+            public PaymentDto? PayAndCloseOrder { get; set; }
+        }
+
+        private class OrderHistoryQueryResponse
+        {
+            public OrderHistoryDayDto? OrderHistory { get; set; }
+        }
+
+        private class WeeklySalesStatsQueryResponse
+        {
+            public WeeklySalesStatsDto? WeeklySalesStats { get; set; }
         }
     }
 }

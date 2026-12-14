@@ -1,4 +1,5 @@
 using ComandasApp.Application.Features.Orders.Commands;
+using ComandasApp.Contracts.Orders;
 using ComandasApp.Domain.Entities;
 using MediatR;
 
@@ -38,6 +39,14 @@ namespace ComandasApp.GraphQL.Mutations
             CancellationToken cancellationToken)
         {
             return await mediator.Send(new CancelOrderCommand(orderId), cancellationToken);
+        }
+
+        public async Task<PaymentDto> PayAndCloseOrder(
+            PayAndCloseOrderCommand input,
+            [Service] IMediator mediator,
+            CancellationToken cancellationToken)
+        {
+            return await mediator.Send(input, cancellationToken);
         }
     }
 }

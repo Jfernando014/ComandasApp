@@ -27,6 +27,7 @@ builder.Services
     .AddQueryType<OrderQuery>()
     .AddTypeExtension<MenuQuery>()
     .AddTypeExtension<TableQuery>()
+    .AddTypeExtension<AnalyticsQuery>()
     .AddMutationType<OrderMutation>()
     .AddTypeExtension<MenuMutation>()
     .AddTypeExtension<TableMutation>()
