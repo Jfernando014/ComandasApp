@@ -1,0 +1,380 @@
+@page "/history"
+@layout ComandasApp.Client.Layout.EmptyLayout
+@using System.Globalization
+@inject ComandasApiService Api
+@inject NavigationManager Navigation
+
+<PageTitle>Historial de Pedidos - ComandasApp</PageTitle>
+
+<div class="bg-surface text-on-surface font-body min-h-screen flex flex-col antialiased pb-28 md:pb-24">
+    <!-- TopAppBar -->
+    <header class="w-full top-0 sticky bg-surface-container-lowest/95 backdrop-blur-sm shadow-sm flex flex-col px-4 md:px-6 py-3.5 z-40 border-b border-surface-variant gap-3">
+        <div class="flex items-center gap-3 max-w-4xl mx-auto w-full">
+            <button @onclick='() => Navigation.NavigateTo("/more")'
+                    aria-label="Volver"
+                    class="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high active:scale-95 transition-all">
+                <span class="material-symbols-outlined">arrow_back</span>
+            </button>
+            <div class="min-w-0">
+                <h1 class="font-headline-md text-[21px] font-bold text-primary tracking-tight leading-tight">Historial de Pedidos</h1>
+                <p class="text-[12px] text-on-surface-variant truncate">Consulta y gestiona los registros de ventas pasadas</p>
+            </div>
+            <button @onclick="GoToTodayAsync"
+                    class="ml-auto px-3 py-1.5 rounded-xl border border-primary/30 bg-secondary-container/60 text-primary text-[12px] font-bold hover:bg-primary hover:text-on-primary transition-all active:scale-95">
+                Hoy
+            </button>
+        </div>
+
+        <!-- Weekly Calendar Strip (Stitch design) -->
+        <div class="max-w-4xl mx-auto w-full space-y-2">
+            <div class="flex items-center justify-between">
+                <button @onclick="PreviousWeekAsync"
+                        class="w-8 h-8 rounded-full hover:bg-surface-container flex items-center justify-center text-on-surface-variant">
+                    <span class="material-symbols-outlined text-[20px]">chevron_left</span>
+                </button>
+                <span class="text-[13px] font-bold text-on-surface capitalize">
+                    @FormatMonthYear(selectedDate)
+                </span>
+                <button @onclick="NextWeekAsync"
+                        class="w-8 h-8 rounded-full hover:bg-surface-container flex items-center justify-center text-on-surface-variant">
+                    <span class="material-symbols-outlined text-[20px]">chevron_right</span>
+                </button>
+            </div>
+
+            <div class="grid grid-cols-7 gap-1.5">
+                @for (var i = 0; i < 7; i++)
+                {
+                    var day = currentWeekStart.AddDays(i);
+                    var isSelected = day == selectedDate;
+                    var isToday = day == todayLocal;
+
+                    <button @onclick="() => SelectDateAsync(day)"
+                            class="flex flex-col items-center justify-center py-2 rounded-2xl transition-all active:scale-95 @(isSelected ? "bg-primary text-on-primary shadow-sm" : isToday ? "bg-secondary-container/70 text-primary border border-primary/30" : "bg-surface-container-low text-on-surface-variant hover:bg-surface-container")">
+                        <span class="text-[11px] font-semibold opacity-80">@DayShortLabels[i]</span>
+                        <span class="font-headline text-[15px] font-bold mt-0.5">@day.Day</span>
+                    </button>
+                }
+            </div>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrEmpty(toastMessage))
+    {
+        <div class="px-4 md:px-6 pt-3 max-w-4xl mx-auto w-full">
+            <div class="rounded-2xl px-4 py-2.5 text-[13px] font-semibold flex items-center justify-between gap-2 border bg-primary-fixed/50 text-on-primary-fixed border-primary/25">
+                <div class="flex items-center gap-2">
+                    <span class="material-symbols-outlined text-[18px]">check_circle</span>
+                    <span>@toastMessage</span>
+                </div>
+                <button @onclick="() => toastMessage = null" class="opacity-70 hover:opacity-100">
+                    <span class="material-symbols-outlined text-[17px]">close</span>
+                </button>
+            </div>
+        </div>
+    }
+
+    <main class="flex-grow p-4 md:px-6 max-w-4xl mx-auto w-full space-y-4">
+        <!-- Day Summary Header -->
+        <section class="bg-surface-container-lowest rounded-3xl border border-surface-variant p-4 shadow-sm space-y-3">
+            <div class="flex items-center justify-between gap-2">
+                <div>
+                    <h2 class="font-headline text-[17px] font-bold text-on-surface capitalize">
+                        @FormatFullDate(selectedDate)
+                    </h2>
+                    <p class="text-[13px] text-on-surface-variant">
+                        Total pedidos: <strong>@(history?.TotalOrders ?? 0)</strong>
+                        @if (history != null && history.CancelledOrders > 0)
+                        {
+                            <span> • @history.CancelledOrders cancelados</span>
+                        }
+                    </p>
+                </div>
+                <div class="text-right">
+                    <span class="text-[11px] font-semibold uppercase tracking-wider text-outline block">Recaudo día</span>
+                    <span class="font-headline text-[20px] font-bold text-primary">
+                        @FormatCop(history?.TotalRevenue ?? 0m)
+                    </span>
+                </div>
+            </div>
+
+            @if (history != null && history.PaidOrders > 0)
+            {
+                <div class="grid grid-cols-3 gap-2 pt-2 border-t border-surface-variant/60 text-center">
+                    <div class="rounded-xl bg-surface-container-low py-2 px-2">
+                        <span class="text-[11px] font-semibold text-outline block">Efectivo</span>
+                        <span class="text-[13px] font-bold text-on-surface">@FormatCop(history.CashTotal)</span>
+                    </div>
+                    <div class="rounded-xl bg-surface-container-low py-2 px-2">
+                        <span class="text-[11px] font-semibold text-outline block">Tarjeta</span>
+                        <span class="text-[13px] font-bold text-on-surface">@FormatCop(history.CardTotal)</span>
+                    </div>
+                    <div class="rounded-xl bg-surface-container-low py-2 px-2">
+                        <span class="text-[11px] font-semibold text-outline block">Transferencia</span>
+                        <span class="text-[13px] font-bold text-on-surface">@FormatCop(history.TransferTotal)</span>
+                    </div>
+                </div>
+            }
+        </section>
+
+        <!-- Orders List -->
+        @if (isLoading)
+        {
+            <div class="space-y-3">
+                @for (var i = 0; i < 3; i++)
+                {
+                    <div class="bg-surface-container-lowest rounded-2xl border border-surface-variant p-4 h-24 animate-pulse"></div>
+                }
+            </div>
+        }
+        else if (history is null || !history.Orders.Any())
+        {
+            <div class="bg-surface-container-lowest rounded-3xl border border-surface-variant p-10 text-center space-y-2 opacity-75">
+                <span class="material-symbols-outlined text-[48px] text-outline">event_busy</span>
+                <h3 class="font-headline text-[17px] font-bold">Sin pedidos registrados</h3>
+                <p class="text-[13px] text-on-surface-variant">No hay comandas registradas para esta fecha.</p>
+            </div>
+        }
+        else
+        {
+            <div class="space-y-3">
+                @foreach (var order in history.Orders)
+                {
+                    var isExpanded = expandedOrderIds.Contains(order.Id);
+                    var isPaying = payingOrderId == order.Id;
+                    var isCancelled = string.Equals(order.Status, "Cancelled", StringComparison.OrdinalIgnoreCase);
+                    var orderCode = order.OrderNumber > 0 ? $"#{order.OrderNumber}" : $"#{order.Id.ToString()[..4].ToUpperInvariant()}";
+
+                    <article class="bg-surface-container-lowest rounded-2xl border border-surface-variant shadow-sm overflow-hidden transition-all">
+                        <button type="button"
+                                @onclick="() => ToggleExpand(order.Id)"
+                                class="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-surface-container-low/60 transition-colors">
+                            <div class="min-w-0 space-y-1">
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <span class="font-headline text-[16px] font-bold text-primary">@orderCode</span>
+                                    <span class="font-semibold text-[15px] text-on-surface">Mesa @order.TableNumber</span>
+                                    <span class="text-[12px] text-outline">• @FormatLocalTime(order.CreatedAt)</span>
+                                </div>
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    @if (isCancelled)
+                                    {
+                                        <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-error-container text-on-error-container">
+                                            Cancelado
+                                        </span>
+                                    }
+                                    else if (order.IsPaid && order.Payment != null)
+                                    {
+                                        <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-primary-fixed/60 text-on-primary-fixed">
+                                            Pagado • @order.Payment.MethodLabel
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-orange-500/15 text-orange-700">
+                                            @GetOrderStatusLabel(order.Status) • Sin cobro
+                                        </span>
+                                    }
+                                    <span class="text-[12px] text-outline">@order.GuestCount Pax</span>
+                                </div>
+                            </div>
+
+                            <div class="flex items-center gap-2 shrink-0">
+                                <span class="font-headline text-[16px] font-bold @(isCancelled ? "text-outline line-through" : "text-on-surface")">
+                                    @FormatCop(order.TotalAmount)
+                                </span>
+                                <span class="material-symbols-outlined text-on-surface-variant text-[20px] transition-transform @(isExpanded ? "rotate-180" : "")">
+                                    expand_more
+                                </span>
+                            </div>
+                        </button>
+
+                        @if (isExpanded)
+                        {
+                            <div class="px-4 pb-4 pt-2 border-t border-surface-variant/60 space-y-3 bg-surface-container-low/40">
+                                <div class="space-y-1.5">
+                                    @foreach (var item in order.Items)
+                                    {
+                                        <div class="flex items-baseline justify-between gap-2 text-[13px]">
+                                            <div class="min-w-0">
+                                                @if (item.PlateNumber.HasValue)
+                                                {
+                                                    <span class="text-[11px] font-bold text-primary mr-1">P@(item.PlateNumber)</span>
+                                                }
+                                                <span class="font-semibold text-on-surface-variant">@(item.Quantity)x</span>
+                                                <span class="text-on-surface ml-1">@item.ProductName</span>
+                                                @if (!string.IsNullOrWhiteSpace(item.Notes))
+                                                {
+                                                    <span class="text-[12px] text-tertiary italic ml-1">(@item.Notes)</span>
+                                                }
+                                            </div>
+                                            @if (item.UnitPrice > 0)
+                                            {
+                                                <span class="font-semibold text-on-surface-variant shrink-0">
+                                                    @FormatCop(item.UnitPrice * item.Quantity)
+                                                </span>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+
+                                @if (order.Payment != null)
+                                {
+                                    <div class="rounded-xl bg-surface-container-lowest p-3 border border-surface-variant/70 text-[12px] text-on-surface-variant space-y-1">
+                                        <div class="flex justify-between">
+                                            <span>Método de pago</span>
+                                            <strong class="text-on-surface">@order.Payment.MethodLabel</strong>
+                                        </div>
+                                        @if (order.Payment.AmountReceived.HasValue && order.Payment.ChangeAmount > 0)
+                                        {
+                                            <div class="flex justify-between">
+                                                <span>Recibido / Cambio</span>
+                                                <strong class="text-on-surface">@FormatCop(order.Payment.AmountReceived.Value) / @FormatCop(order.Payment.ChangeAmount)</strong>
+                                            </div>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(order.Payment.Reference))
+                                        {
+                                            <div class="flex justify-between">
+                                                <span>Referencia</span>
+                                                <strong class="text-on-surface">@order.Payment.Reference</strong>
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                                else if (!isCancelled)
+                                {
+                                    @if (isPaying)
+                                    {
+                                        <PaymentCheckoutPanel OrderId="order.Id"
+                                                              TotalAmount="order.TotalAmount"
+                                                              OnCancel="() => payingOrderId = null"
+                                                              OnPaid="HandleOrderPaidFromHistoryAsync" />
+                                    }
+                                    else
+                                    {
+                                        <button type="button"
+                                                @onclick="() => payingOrderId = order.Id"
+                                                class="w-full py-2.5 px-4 rounded-xl bg-primary text-on-primary text-[13px] font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all">
+                                            <span class="material-symbols-outlined text-[18px]">point_of_sale</span>
+                                            <span>Registrar Pago (@FormatCop(order.TotalAmount))</span>
+                                        </button>
+                                    }
+                                }
+                            </div>
+                        }
+                    </article>
+                }
+            </div>
+        }
+    </main>
+</div>
+
+@code {
+    private static readonly CultureInfo EsCoCulture = new("es-CO");
+    private static readonly string[] DayShortLabels = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+
+    private DateOnly todayLocal;
+    private DateOnly selectedDate;
+    private DateOnly currentWeekStart;
+    private OrderHistoryDayDto? history;
+    private bool isLoading = true;
+    private string? toastMessage;
+    private Guid? payingOrderId;
+    private readonly HashSet<Guid> expandedOrderIds = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        todayLocal = DateOnly.FromDateTime(DateTime.Now);
+        selectedDate = todayLocal;
+        currentWeekStart = GetWeekStart(selectedDate);
+        await LoadHistoryAsync();
+    }
+
+    private async Task LoadHistoryAsync()
+    {
+        isLoading = true;
+        payingOrderId = null;
+        try
+        {
+            history = await Api.GetOrderHistoryAsync(selectedDate);
+        }
+        catch (Exception ex)
+        {
+            toastMessage = $"Error cargando historial: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task SelectDateAsync(DateOnly date)
+    {
+        selectedDate = date;
+        currentWeekStart = GetWeekStart(date);
+        expandedOrderIds.Clear();
+        await LoadHistoryAsync();
+    }
+
+    private async Task PreviousWeekAsync()
+    {
+        currentWeekStart = currentWeekStart.AddDays(-7);
+        selectedDate = selectedDate.AddDays(-7);
+        expandedOrderIds.Clear();
+        await LoadHistoryAsync();
+    }
+
+    private async Task NextWeekAsync()
+    {
+        currentWeekStart = currentWeekStart.AddDays(7);
+        selectedDate = selectedDate.AddDays(7);
+        expandedOrderIds.Clear();
+        await LoadHistoryAsync();
+    }
+
+    private async Task GoToTodayAsync()
+    {
+        await SelectDateAsync(todayLocal);
+    }
+
+    private void ToggleExpand(Guid orderId)
+    {
+        if (!expandedOrderIds.Add(orderId))
+            expandedOrderIds.Remove(orderId);
+    }
+
+    private async Task HandleOrderPaidFromHistoryAsync(PaymentDto payment)
+    {
+        payingOrderId = null;
+        toastMessage = $"Pago registrado ({payment.MethodLabel} • {FormatCop(payment.Amount)}).";
+        await LoadHistoryAsync();
+    }
+
+    private static DateOnly GetWeekStart(DateOnly date)
+    {
+        var diff = ((int)date.DayOfWeek - (int)DayOfWeek.Monday + 7) % 7;
+        return date.AddDays(-diff);
+    }
+
+    private static string FormatFullDate(DateOnly date) =>
+        date.ToString("dddd, d 'de' MMMM", EsCoCulture);
+
+    private static string FormatMonthYear(DateOnly date) =>
+        date.ToString("MMMM yyyy", EsCoCulture);
+
+    private static string FormatLocalTime(DateTime utcDateTime) =>
+        utcDateTime.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    private static string GetOrderStatusLabel(string status) => status.ToUpperInvariant() switch
+    {
+        "PENDING" => "Nuevo",
+        "PREPARING" => "En cocina",
+        "READY" => "Listo",
+        "DELIVERED" => "Entregado",
+        _ => status
+    };
+
+    private static string FormatCop(decimal amount)
+    {
+        var rounded = Math.Round(amount, 0, MidpointRounding.AwayFromZero);
+        return "$" + rounded.ToString("N0", EsCoCulture);
+    }
+}

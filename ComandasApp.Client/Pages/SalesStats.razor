@@ -1,0 +1,268 @@
+@page "/stats"
+@layout ComandasApp.Client.Layout.EmptyLayout
+@using System.Globalization
+@inject ComandasApiService Api
+@inject NavigationManager Navigation
+
+<PageTitle>Estadísticas - ComandasApp</PageTitle>
+
+<div class="bg-surface text-on-surface font-body min-h-screen flex flex-col antialiased pb-28 md:pb-24">
+    <!-- TopAppBar -->
+    <header class="w-full top-0 sticky bg-surface-container-lowest/95 backdrop-blur-sm shadow-sm flex flex-col px-4 md:px-6 py-3.5 z-40 border-b border-surface-variant gap-2.5">
+        <div class="flex items-center gap-3 max-w-4xl mx-auto w-full">
+            <button @onclick='() => Navigation.NavigateTo("/more")'
+                    aria-label="Volver"
+                    class="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high active:scale-95 transition-all">
+                <span class="material-symbols-outlined">arrow_back</span>
+            </button>
+            <div class="min-w-0">
+                <h1 class="font-headline-md text-[21px] font-bold text-primary tracking-tight leading-tight">Estadísticas</h1>
+                <p class="text-[12px] text-on-surface-variant">Rendimiento Semanal</p>
+            </div>
+
+            <div class="ml-auto flex items-center gap-1">
+                <button @onclick="PreviousWeekAsync"
+                        aria-label="Semana anterior"
+                        class="w-8 h-8 rounded-full hover:bg-surface-container flex items-center justify-center text-on-surface-variant">
+                    <span class="material-symbols-outlined text-[20px]">chevron_left</span>
+                </button>
+                <button @onclick="CurrentWeekAsync"
+                        class="px-2.5 py-1 rounded-xl bg-secondary-container/70 text-primary text-[12px] font-bold">
+                    @(stats != null ? $"{stats.WeekStart:dd MMM} - {stats.WeekEnd:dd MMM}" : "Semana")
+                </button>
+                <button @onclick="NextWeekAsync"
+                        aria-label="Semana siguiente"
+                        class="w-8 h-8 rounded-full hover:bg-surface-container flex items-center justify-center text-on-surface-variant">
+                    <span class="material-symbols-outlined text-[20px]">chevron_right</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-grow p-4 md:px-6 max-w-4xl mx-auto w-full space-y-5">
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="rounded-2xl px-4 py-3 bg-error-container text-on-error-container text-[13px] font-medium">
+                @errorMessage
+            </div>
+        }
+
+        @if (isLoading)
+        {
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                @for (var i = 0; i < 3; i++)
+                {
+                    <div class="bg-surface-container-lowest rounded-3xl border border-surface-variant p-5 h-32 animate-pulse"></div>
+                }
+            </div>
+            <div class="bg-surface-container-lowest rounded-3xl border border-surface-variant p-5 h-64 animate-pulse"></div>
+        }
+        else if (stats != null)
+        {
+            <!-- KPI Row (Stitch Estadísticas design) -->
+            <section class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                <!-- Ventas Totales -->
+                <div class="bg-surface-container-lowest rounded-3xl border border-surface-variant p-5 shadow-sm space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[12px] font-semibold uppercase tracking-wider text-on-surface-variant">Ventas Totales</span>
+                        <span class="material-symbols-outlined text-primary text-[20px]">receipt_long</span>
+                    </div>
+                    <div class="flex items-baseline gap-2">
+                        <span class="font-headline text-[30px] font-bold text-on-surface leading-none">@stats.TotalOrders</span>
+                        <span class="text-[13px] font-semibold text-primary">@FormatCop(stats.TotalRevenue)</span>
+                    </div>
+                    <div class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold @(stats.RevenueChangePercent >= 0 ? "bg-primary-fixed/60 text-on-primary-fixed" : "bg-error-container text-on-error-container")">
+                        <span class="material-symbols-outlined text-[14px]">@(stats.RevenueChangePercent >= 0 ? "trending_up" : "trending_down")</span>
+                        <span>@(stats.RevenueChangePercent >= 0 ? "+" : "")@stats.RevenueChangePercent.ToString("0.#", CultureInfo.InvariantCulture)% vs sem. pasada</span>
+                    </div>
+                </div>
+
+                <!-- Hora Promedio / Pico -->
+                <div class="bg-surface-container-lowest rounded-3xl border border-surface-variant p-5 shadow-sm space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[12px] font-semibold uppercase tracking-wider text-on-surface-variant">Hora Pico</span>
+                        <span class="material-symbols-outlined text-primary text-[20px]">schedule</span>
+                    </div>
+                    <p class="font-headline text-[19px] font-bold text-on-surface leading-snug">
+                        @stats.PeakHourWindow
+                    </p>
+                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-secondary-container text-on-secondary-container">
+                        @stats.PeakStatusLabel
+                    </span>
+                </div>
+
+                <!-- Plato Estrella -->
+                <div class="bg-surface-container-lowest rounded-3xl border border-surface-variant p-5 shadow-sm space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[12px] font-semibold uppercase tracking-wider text-on-surface-variant">Plato Estrella</span>
+                        <span class="material-symbols-outlined text-amber-500 text-[20px]" style="font-variation-settings: 'FILL' 1;">star</span>
+                    </div>
+                    @if (stats.StarDish != null)
+                    {
+                        <p class="font-headline text-[19px] font-bold text-on-surface leading-snug truncate" title="@stats.StarDish.ProductName">
+                            @stats.StarDish.ProductName
+                        </p>
+                        <p class="text-[12px] font-semibold text-primary">
+                            @stats.StarDish.UnitsSold unidades vendidas
+                        </p>
+                    }
+                    else
+                    {
+                        <p class="font-headline text-[18px] font-bold text-outline">Sin datos</p>
+                        <p class="text-[12px] text-outline">Aún no hay pedidos esta semana</p>
+                    }
+                </div>
+            </section>
+
+            <!-- Balance de Ventas / Tráfico Chart -->
+            <section class="bg-surface-container-lowest rounded-3xl border border-surface-variant p-5 shadow-sm space-y-4">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <div>
+                        <h2 class="font-headline text-[18px] font-bold text-on-surface">
+                            @(chartMode == "revenue" ? "Balance de Ventas" : "Tráfico de Pedidos")
+                        </h2>
+                        <p class="text-[12px] text-on-surface-variant">
+                            Resumen diario de lunes a domingo
+                        </p>
+                    </div>
+
+                    <div class="flex bg-surface-container p-1 rounded-xl text-[12px] font-semibold">
+                        <button @onclick='() => chartMode = "revenue"'
+                                class="px-3 py-1.5 rounded-lg transition-all @(chartMode == "revenue" ? "bg-surface-container-lowest text-primary shadow-sm" : "text-on-surface-variant")">
+                            Ventas
+                        </button>
+                        <button @onclick='() => chartMode = "traffic"'
+                                class="px-3 py-1.5 rounded-lg transition-all @(chartMode == "traffic" ? "bg-surface-container-lowest text-primary shadow-sm" : "text-on-surface-variant")">
+                            Tráfico
+                        </button>
+                    </div>
+                </div>
+
+                @{
+                    var maxVal = chartMode == "revenue"
+                        ? stats.DailySeries.Select(d => d.Revenue).DefaultIfEmpty(0m).Max()
+                        : stats.DailySeries.Select(d => (decimal)d.OrderCount).DefaultIfEmpty(0m).Max();
+                }
+
+                <div class="grid grid-cols-7 gap-2 items-end h-52 pt-6">
+                    @foreach (var point in stats.DailySeries)
+                    {
+                        var rawValue = chartMode == "revenue" ? point.Revenue : point.OrderCount;
+                        var percent = maxVal > 0 ? Math.Max(8, (int)Math.Round((rawValue / maxVal) * 100m)) : 6;
+                        var isPeakDay = maxVal > 0 && rawValue == maxVal;
+
+                        <div class="flex flex-col items-center justify-end h-full gap-1.5">
+                            <span class="text-[10px] font-bold tabular-nums @(isPeakDay ? "text-primary" : "text-on-surface-variant")">
+                                @(chartMode == "revenue" ? FormatCompactCop(point.Revenue) : point.OrderCount.ToString())
+                            </span>
+                            <div class="w-full max-w-[38px] bg-surface-container rounded-t-xl h-36 flex items-end overflow-hidden">
+                                <div class="w-full rounded-t-xl transition-all duration-300 @(isPeakDay ? "bg-primary" : rawValue > 0 ? "bg-primary/45" : "bg-surface-variant")"
+                                     style="height: @(percent)%"></div>
+                            </div>
+                            <span class="text-[12px] font-semibold @(isPeakDay ? "text-primary font-bold" : "text-on-surface-variant")">
+                                @point.DayLabel
+                            </span>
+                        </div>
+                    }
+                </div>
+            </section>
+
+            <!-- Desglose por Método de Pago -->
+            <section class="bg-surface-container-lowest rounded-3xl border border-surface-variant p-5 shadow-sm space-y-4">
+                <div class="flex items-center justify-between">
+                    <h2 class="font-headline text-[17px] font-bold text-on-surface">Recaudo por Método de Pago</h2>
+                    <span class="text-[12px] font-semibold text-outline">Pedidos cobrados</span>
+                </div>
+
+                @{
+                    var paidTotal = stats.PaymentBreakdown.Sum(p => p.TotalAmount);
+                }
+
+                <div class="space-y-3">
+                    @foreach (var method in stats.PaymentBreakdown)
+                    {
+                        var pct = paidTotal > 0 ? (int)Math.Round((method.TotalAmount / paidTotal) * 100m) : 0;
+                        <div class="space-y-1">
+                            <div class="flex items-center justify-between text-[13px]">
+                                <span class="font-semibold text-on-surface">
+                                    @method.MethodLabel
+                                    <span class="text-outline font-normal ml-1">(@method.OrderCount pedidos)</span>
+                                </span>
+                                <span class="font-bold text-primary">@FormatCop(method.TotalAmount) (@pct%)</span>
+                            </div>
+                            <div class="w-full h-2.5 rounded-full bg-surface-container overflow-hidden">
+                                <div class="h-full rounded-full bg-primary transition-all duration-300" style="width: @(pct)%"></div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </section>
+        }
+    </main>
+</div>
+
+@code {
+    private static readonly CultureInfo EsCoCulture = new("es-CO");
+
+    private DateOnly referenceDate;
+    private WeeklySalesStatsDto? stats;
+    private bool isLoading = true;
+    private string chartMode = "revenue";
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        referenceDate = DateOnly.FromDateTime(DateTime.Now);
+        await LoadStatsAsync();
+    }
+
+    private async Task LoadStatsAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+        try
+        {
+            stats = await Api.GetWeeklySalesStatsAsync(referenceDate);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error cargando estadísticas: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task PreviousWeekAsync()
+    {
+        referenceDate = referenceDate.AddDays(-7);
+        await LoadStatsAsync();
+    }
+
+    private async Task NextWeekAsync()
+    {
+        referenceDate = referenceDate.AddDays(7);
+        await LoadStatsAsync();
+    }
+
+    private async Task CurrentWeekAsync()
+    {
+        referenceDate = DateOnly.FromDateTime(DateTime.Now);
+        await LoadStatsAsync();
+    }
+
+    private static string FormatCop(decimal amount)
+    {
+        var rounded = Math.Round(amount, 0, MidpointRounding.AwayFromZero);
+        return "$" + rounded.ToString("N0", EsCoCulture);
+    }
+
+    private static string FormatCompactCop(decimal amount)
+    {
+        if (amount == 0) return "$0";
+        if (amount >= 1_000_000m) return $"${(amount / 1_000_000m).ToString("0.#", CultureInfo.InvariantCulture)}M";
+        if (amount >= 1_000m) return $"${Math.Round(amount / 1_000m, 0).ToString("0", CultureInfo.InvariantCulture)}k";
+        return FormatCop(amount);
+    }
+}

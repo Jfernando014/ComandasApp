@@ -1,0 +1,251 @@
+@page "/help"
+@layout ComandasApp.Client.Layout.EmptyLayout
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>Ayuda y Soporte - ComandasApp</PageTitle>
+
+<div class="bg-surface text-on-surface font-body min-h-screen flex flex-col antialiased pb-28 md:pb-24">
+    <!-- TopAppBar -->
+    <header class="w-full top-0 sticky bg-surface-container-lowest/95 backdrop-blur-sm shadow-sm flex items-center gap-3 px-4 md:px-6 py-3.5 z-40 border-b border-surface-variant">
+        <div class="flex items-center gap-3 max-w-3xl mx-auto w-full">
+            <button @onclick='() => Navigation.NavigateTo("/more")'
+                    aria-label="Volver"
+                    class="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high active:scale-95 transition-all">
+                <span class="material-symbols-outlined">arrow_back</span>
+            </button>
+            <div>
+                <h1 class="font-headline-md text-[21px] font-bold text-primary tracking-tight leading-tight">Ayuda y Soporte</h1>
+                <p class="text-[12px] text-on-surface-variant">ComandasApp • Asistencia en turno</p>
+            </div>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrEmpty(feedbackMessage))
+    {
+        <div class="px-4 md:px-6 pt-3 max-w-3xl mx-auto w-full">
+            <div class="rounded-2xl px-4 py-2.5 text-[13px] font-semibold flex items-center justify-between gap-2 bg-primary-fixed/50 text-on-primary-fixed border border-primary/25">
+                <div class="flex items-center gap-2">
+                    <span class="material-symbols-outlined text-[18px]">check_circle</span>
+                    <span>@feedbackMessage</span>
+                </div>
+                <button @onclick="() => feedbackMessage = null" class="opacity-70 hover:opacity-100">
+                    <span class="material-symbols-outlined text-[17px]">close</span>
+                </button>
+            </div>
+        </div>
+    }
+
+    <main class="flex-grow p-4 md:px-6 max-w-3xl mx-auto w-full space-y-5">
+        <!-- Hero -->
+        <section class="bg-surface-container-lowest rounded-3xl border border-surface-variant p-6 shadow-sm space-y-2">
+            <div class="w-12 h-12 rounded-2xl bg-secondary-container text-primary flex items-center justify-center mb-1">
+                <span class="material-symbols-outlined text-[26px]">support_agent</span>
+            </div>
+            <h2 class="font-headline text-[22px] font-bold text-on-surface">¿Cómo podemos ayudarte?</h2>
+            <p class="text-[14px] text-on-surface-variant leading-relaxed">
+                Encuentra respuestas rápidas o contacta a nuestro equipo de soporte técnico para asistirte durante tu turno.
+            </p>
+        </section>
+
+        <!-- Action Cards (Stitch Ayuda y Soporte) -->
+        <section class="bg-surface-container-lowest rounded-3xl border border-surface-variant shadow-sm overflow-hidden divide-y divide-surface-variant/60">
+            <!-- Reportar un problema -->
+            <div>
+                <button @onclick='() => ToggleSection("report")'
+                        class="w-full flex items-center justify-between p-5 hover:bg-surface-container-low transition-colors text-left">
+                    <div class="flex items-center gap-4">
+                        <div class="w-10 h-10 rounded-full bg-error-container/60 text-error flex items-center justify-center shrink-0">
+                            <span class="material-symbols-outlined text-[20px]">bug_report</span>
+                        </div>
+                        <div>
+                            <span class="font-semibold text-[15px] text-on-surface block">Reportar un problema</span>
+                            <span class="text-[12px] text-on-surface-variant">Notificar un fallo técnico en el sistema de comandas</span>
+                        </div>
+                    </div>
+                    <span class="material-symbols-outlined text-on-surface-variant">@(openSection == "report" ? "expand_less" : "chevron_right")</span>
+                </button>
+                @if (openSection == "report")
+                {
+                    <div class="px-5 pb-5 space-y-3 bg-surface-container-low/40 pt-2">
+                        <textarea @bind="reportText" rows="3" placeholder="Describe qué ocurrió (ej. mesa, pantalla o mensaje de error)..."
+                                  class="w-full p-3 rounded-xl border border-outline-variant bg-surface-container-lowest text-[14px] outline-none focus:border-primary"></textarea>
+                        <div class="flex gap-2">
+                            <button @onclick="CopiarReporteAsync"
+                                    class="px-4 py-2 rounded-xl bg-primary text-on-primary text-[13px] font-semibold">
+                                Copiar reporte técnico
+                            </button>
+                            <a href="mailto:jfportilla@unicauca.edu.co?subject=Reporte%20ComandasApp"
+                               class="px-4 py-2 rounded-xl border border-outline-variant text-on-surface text-[13px] font-semibold">
+                                Enviar por correo
+                            </a>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <!-- Restablecer por defecto -->
+            <div>
+                <button @onclick='() => ToggleSection("reset")'
+                        class="w-full flex items-center justify-between p-5 hover:bg-surface-container-low transition-colors text-left">
+                    <div class="flex items-center gap-4">
+                        <div class="w-10 h-10 rounded-full bg-surface-container text-on-surface-variant flex items-center justify-center shrink-0">
+                            <span class="material-symbols-outlined text-[20px]">restart_alt</span>
+                        </div>
+                        <div>
+                            <span class="font-semibold text-[15px] text-on-surface block">Restablecer por defecto</span>
+                            <span class="text-[12px] text-on-surface-variant">Restaurar la configuración inicial de la terminal</span>
+                        </div>
+                    </div>
+                    <span class="material-symbols-outlined text-on-surface-variant">@(openSection == "reset" ? "expand_less" : "chevron_right")</span>
+                </button>
+                @if (openSection == "reset")
+                {
+                    <div class="px-5 pb-5 pt-2 bg-surface-container-low/40 flex items-center justify-between gap-3">
+                        <p class="text-[13px] text-on-surface-variant">Restablece el sonido de cocina y preferencias locales de este dispositivo.</p>
+                        <button @onclick="RestablecerTerminalAsync"
+                                class="shrink-0 px-4 py-2 rounded-xl bg-error text-on-error text-[13px] font-semibold active:scale-95">
+                            Restablecer
+                        </button>
+                    </div>
+                }
+            </div>
+
+            <!-- Enviar sugerencias -->
+            <div>
+                <button @onclick='() => ToggleSection("feedback")'
+                        class="w-full flex items-center justify-between p-5 hover:bg-surface-container-low transition-colors text-left">
+                    <div class="flex items-center gap-4">
+                        <div class="w-10 h-10 rounded-full bg-surface-container text-on-surface-variant flex items-center justify-center shrink-0">
+                            <span class="material-symbols-outlined text-[20px]">lightbulb</span>
+                        </div>
+                        <div>
+                            <span class="font-semibold text-[15px] text-on-surface block">Enviar sugerencias</span>
+                            <span class="text-[12px] text-on-surface-variant">Enviar ideas para mejorar ComandasApp</span>
+                        </div>
+                    </div>
+                    <span class="material-symbols-outlined text-on-surface-variant">@(openSection == "feedback" ? "expand_less" : "chevron_right")</span>
+                </button>
+                @if (openSection == "feedback")
+                {
+                    <div class="px-5 pb-5 pt-2 bg-surface-container-low/40 space-y-2.5">
+                        <textarea @bind="suggestionText" rows="2" placeholder="¿Qué función te ahorraría tiempo en el servicio?"
+                                  class="w-full p-3 rounded-xl border border-outline-variant bg-surface-container-lowest text-[14px] outline-none focus:border-primary"></textarea>
+                        <button @onclick="EnviarSugerenciaAsync"
+                                class="px-4 py-2 rounded-xl bg-primary text-on-primary text-[13px] font-semibold">
+                            Guardar y copiar sugerencia
+                        </button>
+                    </div>
+                }
+            </div>
+
+            <!-- Centro de Ayuda (FAQ) -->
+            <div>
+                <button @onclick='() => ToggleSection("faq")'
+                        class="w-full flex items-center justify-between p-5 hover:bg-surface-container-low transition-colors text-left">
+                    <div class="flex items-center gap-4">
+                        <div class="w-10 h-10 rounded-full bg-secondary-container text-primary flex items-center justify-center shrink-0">
+                            <span class="material-symbols-outlined text-[20px]">menu_book</span>
+                        </div>
+                        <div>
+                            <span class="font-semibold text-[15px] text-on-surface block">Centro de Ayuda</span>
+                            <span class="text-[12px] text-on-surface-variant">Explorar manuales, flujo de trabajo y preguntas frecuentes</span>
+                        </div>
+                    </div>
+                    <span class="material-symbols-outlined text-on-surface-variant">@(openSection == "faq" ? "expand_less" : "chevron_right")</span>
+                </button>
+                @if (openSection == "faq")
+                {
+                    <div class="px-5 pb-5 pt-2 bg-surface-container-low/40 space-y-3 text-[13px]">
+                        <div class="rounded-xl bg-surface-container-lowest p-3.5 border border-surface-variant/60">
+                            <p class="font-bold text-primary">¿Cómo actualizo el Menú del Día con WhatsApp?</p>
+                            <p class="text-on-surface-variant mt-1">Ve a <strong>Más → Menú del Día → Importar WhatsApp</strong>, pega el mensaje diario con Entrada, Principio, Proteína y Precio, y presiona publicar.</p>
+                        </div>
+                        <div class="rounded-xl bg-surface-container-lowest p-3.5 border border-surface-variant/60">
+                            <p class="font-bold text-primary">¿Cómo marco un plato agotado durante el almuerzo?</p>
+                            <p class="text-on-surface-variant mt-1">En <strong>Menú del Día</strong> toca el botón verde <em>Disponible</em> junto al plato. Al instante se bloqueará en todos los celulares de meseros.</p>
+                        </div>
+                        <div class="rounded-xl bg-surface-container-lowest p-3.5 border border-surface-variant/60">
+                            <p class="font-bold text-primary">¿Cómo cobro una mesa y registro vueltas?</p>
+                            <p class="text-on-surface-variant mt-1">Toca la mesa activa en <strong>Mesas</strong>, selecciona <strong>Cobrar</strong>, elige Efectivo, Tarjeta o Transferencia y confirma para liberar la mesa y sumar a Estadísticas.</p>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <!-- Contactar Soporte -->
+            <a href="mailto:jfportilla@unicauca.edu.co?subject=Soporte%20ComandasApp"
+               class="w-full flex items-center justify-between p-5 hover:bg-surface-container-low transition-colors">
+                <div class="flex items-center gap-4">
+                    <div class="w-10 h-10 rounded-full bg-primary text-on-primary flex items-center justify-center shrink-0">
+                        <span class="material-symbols-outlined text-[20px]">mail</span>
+                    </div>
+                    <div>
+                        <span class="font-semibold text-[15px] text-on-surface block">Contactar Soporte</span>
+                        <span class="text-[12px] text-on-surface-variant">jfportilla@unicauca.edu.co</span>
+                    </div>
+                </div>
+                <span class="material-symbols-outlined text-on-surface-variant">open_in_new</span>
+            </a>
+        </section>
+    </main>
+</div>
+
+@code {
+    private string? openSection = "faq";
+    private string reportText = string.Empty;
+    private string suggestionText = string.Empty;
+    private string? feedbackMessage;
+
+    private void ToggleSection(string key)
+    {
+        openSection = openSection == key ? null : key;
+    }
+
+    private async Task CopiarReporteAsync()
+    {
+        var body = $"[Reporte ComandasApp v1.0]\nFecha: {DateTime.Now:yyyy-MM-dd HH:mm}\nDetalle: {(string.IsNullOrWhiteSpace(reportText) ? "(sin descripción)" : reportText)}";
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", body);
+            feedbackMessage = "Reporte copiado al portapapeles. Compártelo con soporte técnico.";
+            reportText = string.Empty;
+        }
+        catch
+        {
+            feedbackMessage = "Reporte preparado. Puedes enviarlo a jfportilla@unicauca.edu.co.";
+        }
+    }
+
+    private async Task RestablecerTerminalAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.removeItem", "comandas_kitchen_muted");
+            feedbackMessage = "Preferencias locales restablecidas por defecto (sonido activado).";
+            openSection = null;
+        }
+        catch
+        {
+            feedbackMessage = "Preferencias restablecidas.";
+        }
+    }
+
+    private async Task EnviarSugerenciaAsync()
+    {
+        if (string.IsNullOrWhiteSpace(suggestionText))
+            return;
+
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", $"[Sugerencia ComandasApp] {suggestionText}");
+        }
+        catch
+        {
+        }
+
+        suggestionText = string.Empty;
+        feedbackMessage = "¡Gracias! Tu sugerencia quedó copiada y lista para compartir.";
+        openSection = null;
+    }
+}

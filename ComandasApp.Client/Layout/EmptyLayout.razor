@@ -14,7 +14,7 @@
         <span class="material-symbols-outlined" data-icon="table_restaurant">table_restaurant</span>
         <span class="mt-1">Mesas</span>
     </button>
-    <button @onclick='() => NavigationManager.NavigateTo("/more")' class="flex flex-col items-center justify-center px-6 py-2 hover:bg-surface-container-high active:scale-90 transition-transform @(IsActive("/more") || IsActive("/menu-admin") ? "bg-secondary-container text-on-secondary-container rounded-full" : "text-on-secondary-fixed-variant")">
+    <button @onclick='() => NavigationManager.NavigateTo("/more")' class="flex flex-col items-center justify-center px-6 py-2 hover:bg-surface-container-high active:scale-90 transition-transform @(IsMoreSectionActive() ? "bg-secondary-container text-on-secondary-container rounded-full" : "text-on-secondary-fixed-variant")">
         <span class="material-symbols-outlined" data-icon="menu">menu</span>
         <span class="mt-1">Más</span>
     </button>
@@ -38,7 +38,7 @@
         <span>Menú Hoy</span>
     </button>
     <button @onclick='() => NavigationManager.NavigateTo("/more")'
-            class="flex items-center gap-2 px-4 py-2 rounded-full text-[13px] font-semibold transition-all active:scale-95 @(IsActive("/more") ? "bg-primary text-on-primary shadow-sm" : "text-on-surface-variant hover:bg-surface-container-low")">
+            class="flex items-center gap-2 px-4 py-2 rounded-full text-[13px] font-semibold transition-all active:scale-95 @(IsMoreSectionActive() && !IsActive("/menu-admin") ? "bg-primary text-on-primary shadow-sm" : "text-on-surface-variant hover:bg-surface-container-low")">
         <span class="material-symbols-outlined text-[19px]">menu</span>
         <span>Más</span>
     </button>
@@ -61,6 +61,9 @@
         if (href == "/") return string.IsNullOrEmpty(relativePath);
         return relativePath.StartsWith(href.TrimStart('/'), StringComparison.OrdinalIgnoreCase);
     }
+
+    private bool IsMoreSectionActive() =>
+        IsActive("/more") || IsActive("/menu-admin") || IsActive("/history") || IsActive("/stats") || IsActive("/help");
 
     public void Dispose()
     {

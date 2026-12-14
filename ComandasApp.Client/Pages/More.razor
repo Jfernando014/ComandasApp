@@ -15,8 +15,8 @@
                 <h1 class="font-headline-md text-headline-md font-bold text-primary tracking-tight">ComandasApp</h1>
             </div>
         </div>
-        <button aria-label="Search" class="text-primary hover:bg-surface-container-low transition-colors active:scale-95 duration-150 p-2 rounded-full flex items-center justify-center">
-            <span class="material-symbols-outlined" data-icon="search">settings</span>
+        <button @onclick='() => Navigation.NavigateTo("/menu-admin")' aria-label="Menú del Día" title="Configurar Menú del Día" class="text-primary hover:bg-surface-container-low transition-colors active:scale-95 duration-150 p-2 rounded-full flex items-center justify-center">
+            <span class="material-symbols-outlined">settings</span>
         </button>
     </header>
 
@@ -46,7 +46,7 @@
                 </div>
                 <span class="material-symbols-outlined text-on-surface-variant text-[20px]">chevron_right</span>
             </button>
-            <button class="w-full flex items-center justify-between p-5 border-b border-surface-variant/50 hover:bg-surface-container-high transition-colors active:bg-surface-container-highest">
+            <button @onclick='() => Navigation.NavigateTo("/history")' class="w-full flex items-center justify-between p-5 border-b border-surface-variant/50 hover:bg-surface-container-high transition-colors active:bg-surface-container-highest">
                 <div class="flex items-center gap-4">
                     <div class="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant">
                         <span class="material-symbols-outlined text-[20px]">history</span>
@@ -55,7 +55,7 @@
                 </div>
                 <span class="material-symbols-outlined text-on-surface-variant text-[20px]">chevron_right</span>
             </button>
-            <button class="w-full flex items-center justify-between p-5 border-b border-surface-variant/50 hover:bg-surface-container-high transition-colors active:bg-surface-container-highest">
+            <button @onclick='() => Navigation.NavigateTo("/stats")' class="w-full flex items-center justify-between p-5 border-b border-surface-variant/50 hover:bg-surface-container-high transition-colors active:bg-surface-container-highest">
                 <div class="flex items-center gap-4">
                     <div class="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant">
                         <span class="material-symbols-outlined text-[20px]">bar_chart</span>
@@ -64,7 +64,7 @@
                 </div>
                 <span class="material-symbols-outlined text-on-surface-variant text-[20px]">chevron_right</span>
             </button>
-            <button class="w-full flex items-center justify-between p-5 hover:bg-surface-container-high transition-colors active:bg-surface-container-highest">
+            <button @onclick='() => Navigation.NavigateTo("/help")' class="w-full flex items-center justify-between p-5 hover:bg-surface-container-high transition-colors active:bg-surface-container-highest">
                 <div class="flex items-center gap-4">
                     <div class="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant">
                         <span class="material-symbols-outlined text-[20px]">help_outline</span>
