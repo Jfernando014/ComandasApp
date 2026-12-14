@@ -16,6 +16,7 @@ namespace ComandasApp.Infrastructure.Persistence
         public DbSet<Table> Tables { get; set; }
         public DbSet<DailyMenu> DailyMenus { get; set; }
         public DbSet<DailyMenuItem> DailyMenuItems { get; set; }
+        public DbSet<Payment> Payments { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

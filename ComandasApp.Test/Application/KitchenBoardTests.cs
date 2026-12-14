@@ -128,6 +128,8 @@ namespace ComandasApp.Test.Application
             public Task AddAsync(Order order, CancellationToken cancellationToken = default) { _orders.Add(order); return Task.CompletedTask; }
             public Task<Order?> GetActiveOrderByTableIdAsync(Guid tableId, CancellationToken cancellationToken = default) => Task.FromResult(_orders.FirstOrDefault(o => o.TableId == tableId));
             public Task<IEnumerable<Order>> GetAllActiveOrdersAsync(CancellationToken cancellationToken = default) => Task.FromResult<IEnumerable<Order>>(_orders);
+            public Task<List<Order>> GetOrdersByDateRangeAsync(DateTime utcStart, DateTime utcEnd, CancellationToken cancellationToken = default) =>
+                Task.FromResult(_orders.Where(o => o.CreatedAt >= utcStart && o.CreatedAt < utcEnd).ToList());
             public Task<Order?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult(_orders.FirstOrDefault(o => o.Id == id));
             public Task<int> GetNextOrderNumberAsync(CancellationToken cancellationToken = default) => Task.FromResult(1001);
             public Task SaveChangesAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;

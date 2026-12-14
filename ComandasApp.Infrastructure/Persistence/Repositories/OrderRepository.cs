@@ -22,6 +22,7 @@ namespace ComandasApp.Infrastructure.Persistence.Repositories
         {
             return await _context.Orders
                 .Include(o => o.Table)
+                .Include(o => o.Payment)
                 .Include(o => o.Items)
                     .ThenInclude(i => i.Product)
                         .ThenInclude(p => p.Category)
@@ -30,10 +31,27 @@ namespace ComandasApp.Infrastructure.Persistence.Repositories
                 .ToListAsync(cancellationToken);
         }
 
+        public async Task<List<Order>> GetOrdersByDateRangeAsync(
+            DateTime utcStart,
+            DateTime utcEnd,
+            CancellationToken cancellationToken = default)
+        {
+            return await _context.Orders
+                .Include(o => o.Table)
+                .Include(o => o.Payment)
+                .Include(o => o.Items)
+                    .ThenInclude(i => i.Product)
+                        .ThenInclude(p => p.Category)
+                .Where(o => o.CreatedAt >= utcStart && o.CreatedAt < utcEnd)
+                .OrderByDescending(o => o.CreatedAt)
+                .ToListAsync(cancellationToken);
+        }
+
         public async Task<Order?> GetActiveOrderByTableIdAsync(Guid tableId, CancellationToken cancellationToken = default)
         {
             return await _context.Orders
                 .Include(o => o.Table)
+                .Include(o => o.Payment)
                 .Include(o => o.Items)
                     .ThenInclude(i => i.Product)
                         .ThenInclude(p => p.Category)
@@ -46,6 +64,7 @@ namespace ComandasApp.Infrastructure.Persistence.Repositories
         {
             return await _context.Orders
                 .Include(o => o.Table)
+                .Include(o => o.Payment)
                 .Include(o => o.Items)
                     .ThenInclude(i => i.Product)
                         .ThenInclude(p => p.Category)

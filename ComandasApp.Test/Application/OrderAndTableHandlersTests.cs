@@ -197,6 +197,9 @@ namespace ComandasApp.Test.Application
             public Task<IEnumerable<Order>> GetAllActiveOrdersAsync(CancellationToken cancellationToken = default) =>
                 Task.FromResult<IEnumerable<Order>>(_orders.Where(o => o.Status is not OrderStatus.Delivered and not OrderStatus.Cancelled).ToList());
 
+            public Task<List<Order>> GetOrdersByDateRangeAsync(DateTime utcStart, DateTime utcEnd, CancellationToken cancellationToken = default) =>
+                Task.FromResult(_orders.Where(o => o.CreatedAt >= utcStart && o.CreatedAt < utcEnd).OrderByDescending(o => o.CreatedAt).ToList());
+
             public Task<Order?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
                 Task.FromResult(_orders.FirstOrDefault(o => o.Id == id));
 

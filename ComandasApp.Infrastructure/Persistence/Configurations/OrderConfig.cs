@@ -33,10 +33,17 @@ namespace ComandasApp.Infrastructure.Persistence.Configurations
                 .IsRequired()
                 .HasMaxLength(30);
 
+            builder.Ignore(o => o.IsPaid);
+
             builder.HasOne(o => o.Table)
                 .WithMany()
                 .HasForeignKey(o => o.TableId)
                 .OnDelete(DeleteBehavior.SetNull);
+
+            builder.HasOne(o => o.Payment)
+                .WithOne()
+                .HasForeignKey<Payment>(p => p.OrderId)
+                .OnDelete(DeleteBehavior.Cascade);
 
             // Relación con OrderItem
             builder.HasMany(o => o.Items)
