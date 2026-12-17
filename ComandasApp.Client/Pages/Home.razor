@@ -309,6 +309,7 @@
     @if (detailSheetTable is not null)
     {
         <TableOrderDetailSheet Table="detailSheetTable"
+                               FreeTables="FreeTables"
                                OnClose="CloseDetailSheet"
                                OnRequestAddPlates="HandleRequestAddPlates"
                                OnOrderChanged="HandleOrderMutated" />
@@ -340,6 +341,7 @@
     private int OccupiedCount => tables.Count(t => GetEffectiveStatus(t) != "Libre");
     private int DelayedCount => tables.Count(t => GetEffectiveStatus(t) == "Demora");
     private List<TableDto> ReadyTables => tables.Where(t => GetEffectiveStatus(t) == "Listo").ToList();
+    private List<TableDto> FreeTables => tables.Where(t => GetEffectiveStatus(t) == "Libre").ToList();
     private TableDto? PrimaryReadyTable => ReadyTables.FirstOrDefault();
 
     private IEnumerable<TableDto> FilteredTables => activeFilter switch

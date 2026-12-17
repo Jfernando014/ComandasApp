@@ -30,13 +30,50 @@
                 </span>
             </div>
         </div>
-        <button @onclick="HandleClose"
-                aria-label="Cerrar"
-                class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-surface-container-low transition-colors text-on-surface-variant">
-            <span class="material-symbols-outlined">close</span>
-        </button>
+        <div class="flex items-center gap-1">
+            @if (order != null && FreeTables.Count > 0)
+            {
+                <button @onclick="() => showTransferPicker = !showTransferPicker"
+                        title="Cambiar de mesa"
+                        class="h-9 px-2.5 flex items-center gap-1 rounded-full text-[12px] font-semibold transition-colors @(showTransferPicker ? "bg-primary text-on-primary" : "bg-surface-container text-on-surface-variant hover:bg-surface-container-high")">
+                    <span class="material-symbols-outlined text-[18px]">swap_horiz</span>
+                    <span class="hidden sm:inline">Mover</span>
+                </button>
+            }
+            <button @onclick="HandleClose"
+                    aria-label="Cerrar"
+                    class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-surface-container-low transition-colors text-on-surface-variant">
+                <span class="material-symbols-outlined">close</span>
+            </button>
+        </div>
     </div>
     <div class="w-full h-[1px] bg-surface-variant"></div>
+
+    @if (showTransferPicker && order != null && FreeTables.Count > 0)
+    {
+        <div class="mx-6 mt-3 rounded-2xl bg-surface-container-low border border-primary/25 p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between">
+                <span class="text-[12px] font-bold text-primary flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[17px]">swap_horiz</span>
+                    Mover comanda a mesa libre:
+                </span>
+                <button @onclick="() => showTransferPicker = false" class="text-[12px] text-outline hover:text-on-surface">
+                    Cancelar
+                </button>
+            </div>
+            <div class="flex flex-wrap gap-2">
+                @foreach (var freeTable in FreeTables)
+                {
+                    <button type="button"
+                            disabled="@isProcessing"
+                            @onclick="() => TransferToTableAsync(freeTable)"
+                            class="px-3 py-1.5 rounded-xl bg-surface-container-lowest border border-outline-variant text-[13px] font-bold text-on-surface hover:border-primary hover:text-primary active:scale-95 transition-all disabled:opacity-50">
+                        @freeTable.Code <span class="text-[11px] font-normal text-outline">(@freeTable.Capacity Pax)</span>
+                    </button>
+                }
+            </div>
+        </div>
+    }
 
     @if (!string.IsNullOrEmpty(errorMessage))
     {
@@ -249,6 +286,7 @@
     private static readonly CultureInfo EsCoCulture = new("es-CO");
 
     [Parameter, EditorRequired] public TableDto Table { get; set; } = default!;
+    [Parameter] public List<TableDto> FreeTables { get; set; } = new();
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback<(Guid OrderId, int NextPlateNumber)> OnRequestAddPlates { get; set; }
     [Parameter] public EventCallback<string> OnOrderChanged { get; set; }
@@ -259,6 +297,7 @@
     private bool isProcessing;
     private bool confirmingCancel;
     private bool showPaymentPanel;
+    private bool showTransferPicker;
     private string? errorMessage;
 
     protected override async Task OnParametersSetAsync()
@@ -306,6 +345,33 @@
             .Max();
 
         await OnRequestAddPlates.InvokeAsync((order.Id, maxPlate + 1));
+    }
+
+    private async Task TransferToTableAsync(TableDto targetTable)
+    {
+        if (order is null)
+            return;
+
+        isProcessing = true;
+        errorMessage = null;
+        try
+        {
+            await Api.TransferOrderTableAsync(order.Id, targetTable.Id);
+            showTransferPicker = false;
+            await OnOrderChanged.InvokeAsync($"Comanda movida de Mesa {Table.Number} a Mesa {targetTable.Number}.");
+        }
+        catch (GraphQlClientException ex)
+        {
+            errorMessage = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"No se pudo mover la comanda: {ex.Message}";
+        }
+        finally
+        {
+            isProcessing = false;
+        }
     }
 
     private async Task HandlePaymentCompletedAsync(PaymentDto payment)

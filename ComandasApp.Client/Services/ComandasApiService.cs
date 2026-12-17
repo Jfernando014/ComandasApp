@@ -340,6 +340,125 @@ namespace ComandasApp.Client.Services
             return data.CancelOrder;
         }
 
+        public async Task<bool> TransferOrderTableAsync(
+            Guid orderId,
+            Guid targetTableId,
+            CancellationToken cancellationToken = default)
+        {
+            const string mutation = """
+                mutation TransferOrderTable($orderId: UUID!, $targetTableId: UUID!) {
+                  transferOrderTable(orderId: $orderId, targetTableId: $targetTableId)
+                }
+                """;
+
+            var data = await _graphQl.SendAsync<TransferOrderTableMutationResponse>(
+                mutation,
+                new { orderId, targetTableId },
+                cancellationToken);
+
+            return data.TransferOrderTable;
+        }
+
+        public async Task<TableDto> CreateTableAsync(
+            int number,
+            int capacity = 4,
+            string? code = null,
+            CancellationToken cancellationToken = default)
+        {
+            const string mutation = """
+                mutation CreateTable($input: CreateTableCommandInput!) {
+                  createTable(input: $input) {
+                    id
+                    number
+                    code
+                    capacity
+                    isActive
+                    status
+                  }
+                }
+                """;
+
+            var data = await _graphQl.SendAsync<CreateTableMutationResponse>(
+                mutation,
+                new { input = new { number, capacity, code } },
+                cancellationToken);
+
+            return data.CreateTable!;
+        }
+
+        public async Task<TableDto> UpdateTableAsync(
+            Guid tableId,
+            int capacity,
+            string? code = null,
+            CancellationToken cancellationToken = default)
+        {
+            const string mutation = """
+                mutation UpdateTable($input: UpdateTableCommandInput!) {
+                  updateTable(input: $input) {
+                    id
+                    number
+                    code
+                    capacity
+                    isActive
+                    status
+                  }
+                }
+                """;
+
+            var data = await _graphQl.SendAsync<UpdateTableMutationResponse>(
+                mutation,
+                new { input = new { tableId, capacity, code } },
+                cancellationToken);
+
+            return data.UpdateTable!;
+        }
+
+        public async Task<bool> ToggleTableActiveAsync(
+            Guid tableId,
+            CancellationToken cancellationToken = default)
+        {
+            const string mutation = """
+                mutation ToggleTableActive($tableId: UUID!) {
+                  toggleTableActive(tableId: $tableId)
+                }
+                """;
+
+            var data = await _graphQl.SendAsync<ToggleTableActiveMutationResponse>(
+                mutation,
+                new { tableId },
+                cancellationToken);
+
+            return data.ToggleTableActive;
+        }
+
+        public async Task<List<ProductDto>> GetProductsAsync(
+            bool onlyAvailable = false,
+            CancellationToken cancellationToken = default)
+        {
+            const string query = """
+                query GetProducts($onlyAvailable: Boolean!) {
+                  products(onlyAvailable: $onlyAvailable) {
+                    id
+                    categoryId
+                    categoryName
+                    name
+                    description
+                    icon
+                    price
+                    effectivePrice
+                    isAvailable
+                  }
+                }
+                """;
+
+            var data = await _graphQl.SendAsync<ProductsQueryResponse>(
+                query,
+                new { onlyAvailable },
+                cancellationToken);
+
+            return data.Products ?? new List<ProductDto>();
+        }
+
         public async Task<PaymentDto> PayAndCloseOrderAsync(
             Guid orderId,
             string graphqlPaymentMethod,
@@ -599,6 +718,31 @@ namespace ComandasApp.Client.Services
         private class WeeklySalesStatsQueryResponse
         {
             public WeeklySalesStatsDto? WeeklySalesStats { get; set; }
+        }
+
+        private class TransferOrderTableMutationResponse
+        {
+            public bool TransferOrderTable { get; set; }
+        }
+
+        private class CreateTableMutationResponse
+        {
+            public TableDto? CreateTable { get; set; }
+        }
+
+        private class UpdateTableMutationResponse
+        {
+            public TableDto? UpdateTable { get; set; }
+        }
+
+        private class ToggleTableActiveMutationResponse
+        {
+            public bool ToggleTableActive { get; set; }
+        }
+
+        private class ProductsQueryResponse
+        {
+            public List<ProductDto>? Products { get; set; }
         }
     }
 }
