@@ -6,12 +6,14 @@ namespace ComandasApp.Client.Services
     public sealed class OrderRealtimeService : IAsyncDisposable
     {
         private readonly NavigationManager _navigation;
+        private readonly ClientAuthService _auth;
         private readonly SemaphoreSlim _startLock = new(1, 1);
         private HubConnection? _hubConnection;
 
-        public OrderRealtimeService(NavigationManager navigation)
+        public OrderRealtimeService(NavigationManager navigation, ClientAuthService auth)
         {
             _navigation = navigation;
+            _auth = auth;
         }
 
         public bool IsConnected => _hubConnection?.State == HubConnectionState.Connected;
@@ -31,7 +33,10 @@ namespace ComandasApp.Client.Services
                 if (_hubConnection is null)
                 {
                     _hubConnection = new HubConnectionBuilder()
-                        .WithUrl(_navigation.ToAbsoluteUri("/orderhub"))
+                        .WithUrl(_navigation.ToAbsoluteUri("/orderhub"), options =>
+                        {
+                            options.AccessTokenProvider = () => Task.FromResult(_auth.Token);
+                        })
                         .WithAutomaticReconnect()
                         .Build();
 
