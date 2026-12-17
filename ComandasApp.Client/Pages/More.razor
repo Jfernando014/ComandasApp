@@ -54,6 +54,18 @@
                 </div>
                 <span class="material-symbols-outlined text-on-surface-variant text-[20px]">chevron_right</span>
             </button>
+            <button @onclick='() => Navigation.NavigateTo("/tables-admin")' class="w-full flex items-center justify-between p-5 border-b border-surface-variant/50 hover:bg-surface-container-high transition-colors active:bg-surface-container-highest">
+                <div class="flex items-center gap-4">
+                    <div class="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant">
+                        <span class="material-symbols-outlined text-[20px]">table_restaurant</span>
+                    </div>
+                    <div class="text-left">
+                        <span class="font-medium text-[16px] text-on-surface block">Gestionar Mesas</span>
+                        <span class="text-[12px] text-on-surface-variant">Agregar mesas y ajustar capacidad</span>
+                    </div>
+                </div>
+                <span class="material-symbols-outlined text-on-surface-variant text-[20px]">chevron_right</span>
+            </button>
             <button @onclick='() => Navigation.NavigateTo("/history")' class="w-full flex items-center justify-between p-5 border-b border-surface-variant/50 hover:bg-surface-container-high transition-colors active:bg-surface-container-highest">
                 <div class="flex items-center gap-4">
                     <div class="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant">

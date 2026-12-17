@@ -1,0 +1,300 @@
+@page "/tables-admin"
+@layout ComandasApp.Client.Layout.EmptyLayout
+@inject ComandasApiService Api
+@inject NavigationManager Navigation
+
+<PageTitle>Mesas del Restaurante - ComandasApp</PageTitle>
+
+<div class="bg-surface text-on-surface font-body min-h-screen flex flex-col antialiased pb-28 md:pb-24">
+    <!-- TopAppBar -->
+    <header class="w-full top-0 sticky bg-surface-container-lowest/95 backdrop-blur-sm shadow-sm flex items-center gap-3 px-4 md:px-6 py-3.5 z-40 border-b border-surface-variant">
+        <div class="flex items-center gap-3 max-w-4xl mx-auto w-full">
+            <button @onclick='() => Navigation.NavigateTo("/more")'
+                    aria-label="Volver"
+                    class="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high active:scale-95 transition-all">
+                <span class="material-symbols-outlined">arrow_back</span>
+            </button>
+            <div>
+                <h1 class="font-headline-md text-[21px] font-bold text-primary tracking-tight leading-tight">Mesas del Restaurante</h1>
+                <p class="text-[12px] text-on-surface-variant">Configura número, código, capacidad y disponibilidad</p>
+            </div>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrEmpty(feedbackMessage))
+    {
+        <div class="px-4 md:px-6 pt-3 max-w-4xl mx-auto w-full">
+            <div class="rounded-2xl px-4 py-2.5 text-[13px] font-semibold flex items-center justify-between gap-2 border @(feedbackIsError ? "bg-error-container text-on-error-container border-error/30" : "bg-primary-fixed/50 text-on-primary-fixed border-primary/25")">
+                <div class="flex items-center gap-2">
+                    <span class="material-symbols-outlined text-[18px]">@(feedbackIsError ? "error" : "check_circle")</span>
+                    <span>@feedbackMessage</span>
+                </div>
+                <button @onclick="() => feedbackMessage = null" class="opacity-75 hover:opacity-100">
+                    <span class="material-symbols-outlined text-[17px]">close</span>
+                </button>
+            </div>
+        </div>
+    }
+
+    <main class="flex-grow p-4 md:px-6 max-w-4xl mx-auto w-full space-y-5">
+        <!-- KPI Summary -->
+        <section class="grid grid-cols-3 gap-3">
+            <div class="bg-surface-container-lowest rounded-2xl border border-surface-variant p-4 text-center shadow-sm">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-outline block">Total</span>
+                <span class="font-headline text-[24px] font-bold text-on-surface">@tables.Count</span>
+            </div>
+            <div class="bg-surface-container-lowest rounded-2xl border border-surface-variant p-4 text-center shadow-sm">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-outline block">Activas</span>
+                <span class="font-headline text-[24px] font-bold text-primary">@tables.Count(t => t.IsActive)</span>
+            </div>
+            <div class="bg-surface-container-lowest rounded-2xl border border-surface-variant p-4 text-center shadow-sm">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-outline block">Aforo</span>
+                <span class="font-headline text-[24px] font-bold text-on-surface">@tables.Where(t => t.IsActive).Sum(t => t.Capacity) <span class="text-[13px] font-normal text-outline">Pax</span></span>
+            </div>
+        </section>
+
+        <!-- Nueva Mesa Form -->
+        <section class="bg-surface-container-lowest rounded-3xl border border-surface-variant p-5 shadow-sm space-y-3.5">
+            <div class="flex items-center gap-2">
+                <span class="material-symbols-outlined text-primary">add_circle</span>
+                <h2 class="font-headline text-[17px] font-bold text-on-surface">Agregar Nueva Mesa</h2>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                    <label class="block text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant mb-1">Número</label>
+                    <input type="number" min="1" @bind="newTableNumber"
+                           class="w-full px-3.5 py-2.5 rounded-xl border border-outline-variant bg-surface-bright text-[14px] font-semibold focus:border-primary outline-none" />
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant mb-1">Capacidad (Pax)</label>
+                    <input type="number" min="1" max="30" @bind="newTableCapacity"
+                           class="w-full px-3.5 py-2.5 rounded-xl border border-outline-variant bg-surface-bright text-[14px] font-semibold focus:border-primary outline-none" />
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant mb-1">Código (opcional)</label>
+                    <input type="text" @bind="newTableCode" placeholder="@($"M{newTableNumber}")"
+                           class="w-full px-3.5 py-2.5 rounded-xl border border-outline-variant bg-surface-bright text-[14px] focus:border-primary outline-none" />
+                </div>
+            </div>
+
+            <button @onclick="CreateTableAsync"
+                    disabled="@isSubmitting"
+                    class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-primary text-on-primary text-[14px] font-semibold hover:bg-primary-container active:scale-95 transition-all flex items-center justify-center gap-1.5 disabled:opacity-50">
+                <span class="material-symbols-outlined text-[18px]">table_restaurant</span>
+                <span>@(isSubmitting ? "Creando..." : "Crear Mesa")</span>
+            </button>
+        </section>
+
+        <!-- Lista de Mesas -->
+        <section class="bg-surface-container-lowest rounded-3xl border border-surface-variant shadow-sm overflow-hidden">
+            <div class="px-5 py-4 border-b border-surface-variant/60 flex items-center justify-between">
+                <h2 class="font-headline text-[17px] font-bold text-on-surface">Listado de Mesas</h2>
+                <span class="text-[12px] text-outline font-semibold">@tables.Count configuradas</span>
+            </div>
+
+            @if (isLoading)
+            {
+                <div class="p-8 text-center text-outline text-[14px]">Cargando mesas...</div>
+            }
+            else
+            {
+                <div class="divide-y divide-surface-variant/60">
+                    @foreach (var table in tables)
+                    {
+                        var isEditing = editingTableId == table.Id;
+                        var isOccupied = table.ActiveOrderId.HasValue;
+
+                        <div class="p-4 sm:px-5 flex flex-col gap-3">
+                            <div class="flex items-center justify-between gap-3">
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <div class="w-11 h-11 rounded-2xl flex items-center justify-center font-headline font-bold text-[15px] @(table.IsActive ? "bg-secondary-container text-primary" : "bg-surface-container text-outline")">
+                                        @table.Code
+                                    </div>
+                                    <div>
+                                        <div class="flex items-center gap-2">
+                                            <span class="font-semibold text-[15px] @(table.IsActive ? "text-on-surface" : "text-outline line-through")">
+                                                Mesa @table.Number
+                                            </span>
+                                            @if (isOccupied)
+                                            {
+                                                <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-700">
+                                                    En servicio
+                                                </span>
+                                            }
+                                        </div>
+                                        <span class="text-[12px] text-on-surface-variant">Capacidad: @table.Capacity Pax</span>
+                                    </div>
+                                </div>
+
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <button @onclick="() => StartEdit(table)"
+                                            title="Editar mesa"
+                                            class="w-9 h-9 rounded-full bg-surface-container text-on-surface-variant hover:bg-surface-container-high flex items-center justify-center">
+                                        <span class="material-symbols-outlined text-[18px]">edit</span>
+                                    </button>
+                                    <button @onclick="() => ToggleActiveAsync(table)"
+                                            disabled="@(isOccupied && table.IsActive)"
+                                            title="@(isOccupied ? "Libera la mesa antes de desactivarla" : "Activar / Desactivar")"
+                                            class="px-3 py-1.5 rounded-full text-[12px] font-bold transition-all active:scale-95 disabled:opacity-40 @(table.IsActive ? "bg-primary-fixed/60 text-on-primary-fixed" : "bg-error-container text-on-error-container")">
+                                        @(table.IsActive ? "Activa" : "Inactiva")
+                                    </button>
+                                </div>
+                            </div>
+
+                            @if (isEditing)
+                            {
+                                <div class="rounded-2xl bg-surface-container-low p-3.5 border border-surface-variant/70 flex flex-col sm:flex-row gap-2.5 items-end">
+                                    <div class="w-full sm:flex-1">
+                                        <label class="block text-[11px] font-semibold text-outline mb-1">Código</label>
+                                        <input type="text" @bind="editCode"
+                                               class="w-full px-3 py-2 rounded-xl border border-outline-variant bg-surface-container-lowest text-[13px] outline-none focus:border-primary" />
+                                    </div>
+                                    <div class="w-full sm:w-28">
+                                        <label class="block text-[11px] font-semibold text-outline mb-1">Capacidad</label>
+                                        <input type="number" min="1" max="30" @bind="editCapacity"
+                                               class="w-full px-3 py-2 rounded-xl border border-outline-variant bg-surface-container-lowest text-[13px] outline-none focus:border-primary" />
+                                    </div>
+                                    <div class="flex gap-2 w-full sm:w-auto">
+                                        <button @onclick="SaveEditAsync"
+                                                disabled="@isSubmitting"
+                                                class="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-primary text-on-primary text-[13px] font-semibold">
+                                            Guardar
+                                        </button>
+                                        <button @onclick="() => editingTableId = null"
+                                                class="px-3 py-2 rounded-xl bg-surface-container text-on-surface-variant text-[13px] font-semibold">
+                                            Cancelar
+                                        </button>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </section>
+    </main>
+</div>
+
+@code {
+    private List<TableDto> tables = new();
+    private bool isLoading = true;
+    private bool isSubmitting;
+
+    private int newTableNumber = 11;
+    private int newTableCapacity = 4;
+    private string? newTableCode;
+
+    private Guid? editingTableId;
+    private string editCode = string.Empty;
+    private int editCapacity = 4;
+
+    private string? feedbackMessage;
+    private bool feedbackIsError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadTablesAsync();
+    }
+
+    private async Task LoadTablesAsync()
+    {
+        isLoading = true;
+        try
+        {
+            tables = await Api.GetTablesAsync(onlyActive: false);
+            newTableNumber = tables.Count > 0 ? tables.Max(t => t.Number) + 1 : 1;
+        }
+        catch (Exception ex)
+        {
+            ShowFeedback($"Error cargando mesas: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task CreateTableAsync()
+    {
+        isSubmitting = true;
+        try
+        {
+            var created = await Api.CreateTableAsync(newTableNumber, newTableCapacity, newTableCode);
+            newTableCode = null;
+            await LoadTablesAsync();
+            ShowFeedback($"Mesa {created.Code} creada correctamente.", isError: false);
+        }
+        catch (GraphQlClientException ex)
+        {
+            ShowFeedback(ex.Message, isError: true);
+        }
+        catch (Exception ex)
+        {
+            ShowFeedback($"Error creando mesa: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private void StartEdit(TableDto table)
+    {
+        if (editingTableId == table.Id)
+        {
+            editingTableId = null;
+            return;
+        }
+
+        editingTableId = table.Id;
+        editCode = table.Code;
+        editCapacity = table.Capacity;
+    }
+
+    private async Task SaveEditAsync()
+    {
+        if (!editingTableId.HasValue)
+            return;
+
+        isSubmitting = true;
+        try
+        {
+            await Api.UpdateTableAsync(editingTableId.Value, editCapacity, editCode);
+            editingTableId = null;
+            await LoadTablesAsync();
+            ShowFeedback("Mesa actualizada.", isError: false);
+        }
+        catch (GraphQlClientException ex)
+        {
+            ShowFeedback(ex.Message, isError: true);
+        }
+        catch (Exception ex)
+        {
+            ShowFeedback($"Error actualizando mesa: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private async Task ToggleActiveAsync(TableDto table)
+    {
+        try
+        {
+            await Api.ToggleTableActiveAsync(table.Id);
+            await LoadTablesAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowFeedback($"Error cambiando estado: {ex.Message}", isError: true);
+        }
+    }
+
+    private void ShowFeedback(string message, bool isError)
+    {
+        feedbackMessage = message;
+        feedbackIsError = isError;
+    }
+}
