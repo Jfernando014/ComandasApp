@@ -48,5 +48,14 @@ namespace ComandasApp.GraphQL.Mutations
         {
             return await mediator.Send(input, cancellationToken);
         }
+
+        public async Task<bool> TransferOrderTable(
+            Guid orderId,
+            Guid targetTableId,
+            [Service] IMediator mediator,
+            CancellationToken cancellationToken)
+        {
+            return await mediator.Send(new TransferOrderTableCommand(orderId, targetTableId), cancellationToken);
+        }
     }
 }

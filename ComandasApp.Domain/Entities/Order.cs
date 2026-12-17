@@ -109,6 +109,25 @@ namespace ComandasApp.Domain.Entities
             Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
         }
 
+        public void TransferToTable(Table targetTable)
+        {
+            if (targetTable is null)
+                throw new DomainException("La mesa destino es obligatoria.");
+
+            if (!targetTable.IsActive)
+                throw new DomainException($"La mesa {targetTable.Code} no se encuentra activa.");
+
+            if (Status == OrderStatus.Delivered || Status == OrderStatus.Cancelled)
+                throw new DomainException("No se puede cambiar de mesa una comanda entregada o cancelada.");
+
+            if (TableId == targetTable.Id)
+                throw new DomainException($"La comanda ya pertenece a la mesa {targetTable.Code}.");
+
+            TableId = targetTable.Id;
+            TableNumber = targetTable.Number.ToString();
+            CustomerName = $"Mesa {targetTable.Number}";
+        }
+
         public decimal GetTotalAmount()
         {
             return _items.Sum(i => i.GetTotal());
