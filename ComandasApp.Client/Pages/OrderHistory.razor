@@ -3,6 +3,7 @@
 @using System.Globalization
 @inject ComandasApiService Api
 @inject NavigationManager Navigation
+@inject IJSRuntime JS
 
 <PageTitle>Historial de Pedidos - ComandasApp</PageTitle>
 
@@ -112,6 +113,24 @@
                         <span class="text-[11px] font-semibold text-outline block">Transferencia</span>
                         <span class="text-[13px] font-bold text-on-surface">@FormatCop(history.TransferTotal)</span>
                     </div>
+                </div>
+            }
+
+            @if (history != null && history.Orders.Any())
+            {
+                <div class="flex flex-wrap gap-2 pt-2 border-t border-surface-variant/60">
+                    <button type="button"
+                            @onclick="CopiarCierreWhatsAppAsync"
+                            class="flex-1 min-w-[140px] py-2 px-3 rounded-xl bg-secondary-container text-on-secondary-container hover:bg-primary hover:text-on-primary text-[12px] font-bold flex items-center justify-center gap-1.5 transition-all active:scale-95">
+                        <span class="material-symbols-outlined text-[16px]">share</span>
+                        <span>Cierre WhatsApp</span>
+                    </button>
+                    <button type="button"
+                            @onclick="ExportarCsvAsync"
+                            class="flex-1 min-w-[140px] py-2 px-3 rounded-xl border border-outline-variant text-on-surface-variant hover:bg-surface-container-low text-[12px] font-bold flex items-center justify-center gap-1.5 transition-all active:scale-95">
+                        <span class="material-symbols-outlined text-[16px]">download</span>
+                        <span>Exportar CSV</span>
+                    </button>
                 </div>
             }
         </section>
@@ -346,6 +365,41 @@
         payingOrderId = null;
         toastMessage = $"Pago registrado ({payment.MethodLabel} • {FormatCop(payment.Amount)}).";
         await LoadHistoryAsync();
+    }
+
+    private async Task CopiarCierreWhatsAppAsync()
+    {
+        if (history is null)
+            return;
+
+        var summary = DailyCloseFormatter.FormatWhatsAppSummary(history);
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", summary);
+            toastMessage = "Cierre de caja copiado al portapapeles para WhatsApp.";
+        }
+        catch (Exception ex)
+        {
+            toastMessage = $"No se pudo copiar: {ex.Message}";
+        }
+    }
+
+    private async Task ExportarCsvAsync()
+    {
+        if (history is null)
+            return;
+
+        var csv = DailyCloseFormatter.FormatCsv(history);
+        var filename = $"cierre-caja-{history.Date:yyyy-MM-dd}.csv";
+        try
+        {
+            await JS.InvokeVoidAsync("comandasExport.downloadTextFile", filename, csv, "text/csv;charset=utf-8;");
+            toastMessage = $"Archivo {filename} descargado.";
+        }
+        catch (Exception ex)
+        {
+            toastMessage = $"No se pudo exportar CSV: {ex.Message}";
+        }
     }
 
     private static DateOnly GetWeekStart(DateOnly date)
