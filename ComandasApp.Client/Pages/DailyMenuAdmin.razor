@@ -3,11 +3,12 @@
 @using System.Globalization
 @using System.Net.Http.Json
 @using ComandasApp.Contracts.Menu
-@using Microsoft.AspNetCore.SignalR.Client
 @inject HttpClient Http
+@inject ComandasApiService Api
+@inject OrderRealtimeService Realtime
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
-@implements IAsyncDisposable
+@implements IDisposable
 
 <PageTitle>Menú del Día - ComandasApp</PageTitle>
 
@@ -188,9 +189,39 @@
                             <p class="text-[13px] text-outline italic">Sin opciones cargadas hoy en esta sección.</p>
                         }
 
-                        <!-- Agregar plato rápido -->
+                        <!-- Reutilizar platos de días anteriores en 1 tap -->
                         @if (catId != Guid.Empty)
                         {
+                            var todayIds = menuSection.Items.Select(i => i.ProductId).ToHashSet();
+                            var quickSuggestions = catalogProducts
+                                .Where(p => p.CategoryId == catId && !todayIds.Contains(p.Id))
+                                .Take(8)
+                                .ToList();
+
+                            @if (quickSuggestions.Count > 0)
+                            {
+                                <div class="pt-2 border-t border-surface-variant/60 space-y-1.5">
+                                    <span class="text-[11px] font-semibold uppercase tracking-wider text-outline block">
+                                        Platos frecuentes (1 toque para incluir hoy)
+                                    </span>
+                                    <div class="flex flex-wrap gap-1.5">
+                                        @foreach (var suggestion in quickSuggestions)
+                                        {
+                                            <button type="button"
+                                                    @onclick="() => AgregarPlatoRapido(catId, suggestion)"
+                                                    class="px-3 py-1 rounded-full bg-surface-container hover:bg-secondary-container text-[12px] font-semibold text-on-surface-variant hover:text-primary active:scale-95 transition-all flex items-center gap-1">
+                                                <span class="material-symbols-outlined text-[14px]">add</span>
+                                                <span>@suggestion.Name</span>
+                                                @if (suggestion.Price > 0)
+                                                {
+                                                    <span class="text-[11px] text-tertiary">(+@FormatCop(suggestion.Price))</span>
+                                                }
+                                            </button>
+                                        }
+                                    </div>
+                                </div>
+                            }
+
                             <div class="pt-2 border-t border-surface-variant/60 flex flex-col sm:flex-row gap-2">
                                 <input type="text"
                                        value="@GetNewDishName(catId)"
@@ -307,8 +338,8 @@
 @code {
     private static readonly CultureInfo EsCoCulture = new("es-CO");
 
-    private HubConnection? hubConnection;
     private DailyMenuDto? dailyMenu;
+    private List<ProductDto> catalogProducts = new();
     private WhatsAppImportResultDto? lastImportResult;
 
     private string activeTab = "live";
@@ -332,27 +363,16 @@
 
     protected override async Task OnInitializedAsync()
     {
+        Realtime.DailyMenuUpdated += HandleDailyMenuUpdatedRealtime;
+
         await CargarMenuActual();
+        await Realtime.EnsureStartedAsync();
+    }
 
-        try
-        {
-            hubConnection = new HubConnectionBuilder()
-                .WithUrl(Navigation.ToAbsoluteUri("/orderhub"))
-                .WithAutomaticReconnect()
-                .Build();
-
-            hubConnection.On<string>("DailyMenuUpdated", async _ =>
-            {
-                await CargarMenuActual();
-                await InvokeAsync(StateHasChanged);
-            });
-
-            await hubConnection.StartAsync();
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"SignalR no disponible en DailyMenuAdmin: {ex.Message}");
-        }
+    private async Task HandleDailyMenuUpdatedRealtime(string date)
+    {
+        await CargarMenuActual();
+        await InvokeAsync(StateHasChanged);
     }
 
     private async Task CargarMenuActual()
@@ -375,6 +395,8 @@
             {
                 dailyMenu = null;
             }
+
+            catalogProducts = await Api.GetProductsAsync(onlyAvailable: false);
         }
         catch (Exception ex)
         {
@@ -467,6 +489,37 @@
         }
     }
 
+    private async Task AgregarPlatoRapido(Guid categoryId, ProductDto suggestion)
+    {
+        try
+        {
+            var payload = new
+            {
+                categoryId,
+                dishName = suggestion.Name,
+                extraPrice = suggestion.Price,
+                icon = suggestion.Icon,
+                date = dailyMenu?.Date
+            };
+
+            var response = await Http.PostAsJsonAsync("/api/daily-menu/dishes", payload);
+            if (response.IsSuccessStatusCode)
+            {
+                dailyMenu = await response.Content.ReadFromJsonAsync<DailyMenuDto>();
+                ShowFeedback($"'{suggestion.Name}' incluido en el menú de hoy.", isError: false);
+            }
+            else
+            {
+                var err = await response.Content.ReadFromJsonAsync<ApiErrorResponse>();
+                ShowFeedback(err?.Error ?? "No se pudo incluir el plato.", isError: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowFeedback($"Error incluyendo plato: {ex.Message}", isError: true);
+        }
+    }
+
     private async Task AgregarPlato(Guid categoryId)
     {
         var dishName = GetNewDishName(categoryId).Trim();
@@ -491,6 +544,7 @@
                 dailyMenu = await response.Content.ReadFromJsonAsync<DailyMenuDto>();
                 newDishNames[categoryId] = string.Empty;
                 newDishExtras[categoryId] = 0m;
+                catalogProducts = await Api.GetProductsAsync(onlyAvailable: false);
                 ShowFeedback($"'{dishName}' agregado al menú de hoy.", isError: false);
             }
             else
@@ -638,12 +692,9 @@
             : char.ToUpper(formatted[0], EsCoCulture) + formatted[1..];
     }
 
-    public async ValueTask DisposeAsync()
+    public void Dispose()
     {
-        if (hubConnection is not null)
-        {
-            await hubConnection.DisposeAsync();
-        }
+        Realtime.DailyMenuUpdated -= HandleDailyMenuUpdatedRealtime;
     }
 
     private class ApiErrorResponse
