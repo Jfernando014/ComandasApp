@@ -5,7 +5,10 @@
 
 <PageTitle>Iniciar Turno - ComandasApp</PageTitle>
 
-<div class="min-h-screen bg-surface text-on-surface flex flex-col items-center justify-center p-4">
+<div @ref="loginContainer"
+     tabindex="0"
+     @onkeydown="HandleKeyDownAsync"
+     class="min-h-screen bg-surface text-on-surface flex flex-col items-center justify-center p-4 outline-none">
     <div class="w-full max-w-sm bg-surface-container-lowest rounded-3xl border border-surface-variant shadow-[0px_12px_40px_rgba(0,0,0,0.08)] p-6 space-y-5">
         <!-- Brand Header -->
         <div class="text-center space-y-1.5">
@@ -123,12 +126,51 @@
 </div>
 
 @code {
+    private ElementReference loginContainer;
     private List<StaffUserDto> staffList = new();
     private Guid? selectedStaffId;
     private string pin = string.Empty;
     private string? errorMessage;
     private bool isSubmitting;
     private bool showPinHint;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                await loginContainer.FocusAsync();
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private async Task HandleKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (isSubmitting)
+            return;
+
+        if (e.Key.Length == 1 && char.IsDigit(e.Key[0]))
+        {
+            AppendDigit(e.Key);
+        }
+        else if (e.Key == "Backspace")
+        {
+            Backspace();
+        }
+        else if (e.Key == "Escape")
+        {
+            pin = string.Empty;
+            errorMessage = null;
+        }
+        else if (e.Key == "Enter" && pin.Length >= 4)
+        {
+            await SubmitPinAsync();
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {

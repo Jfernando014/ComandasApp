@@ -3,6 +3,7 @@
 @using System.Globalization
 @inject ComandasApiService Api
 @inject OrderRealtimeService Realtime
+@inject ClientAuthService Auth
 @inject NavigationManager Navigation
 @implements IDisposable
 
@@ -27,6 +28,14 @@
                     <span class="text-[11px] font-medium text-on-surface-variant">
                         @(Realtime.IsConnected ? "En vivo" : "Conectando...")
                     </span>
+                    @if (Auth.CurrentUser != null)
+                    {
+                        <span class="text-outline text-[11px]">•</span>
+                        <button @onclick='() => Navigation.NavigateTo("/more")'
+                                class="text-[11px] font-semibold text-primary hover:underline truncate max-w-[120px]">
+                            @Auth.CurrentUser.Name
+                        </button>
+                    }
                 </div>
             </div>
         </div>
