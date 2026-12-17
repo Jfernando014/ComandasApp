@@ -21,6 +21,7 @@ namespace ComandasApp.Infrastructure
             services.AddScoped<IMenuCategoryRepository, MenuCategoryRepository>();
             services.AddScoped<IProductRepository, ProductRepository>();
             services.AddScoped<IDailyMenuRepository, DailyMenuRepository>();
+            services.AddScoped<IStaffUserRepository, StaffUserRepository>();
 
             return services;
         }

@@ -91,6 +91,21 @@ namespace ComandasApp.Infrastructure.Persistence.Seed
                 await context.DailyMenus.AddAsync(dailyMenu, cancellationToken);
                 await context.SaveChangesAsync(cancellationToken);
             }
+
+            // 4. Personal inicial con PIN por rol si aún no hay usuarios registrados
+            if (!await context.StaffUsers.AnyAsync(cancellationToken))
+            {
+                var staff = new[]
+                {
+                    StaffUser.Create("Administrador", StaffRole.Admin, "1234"),
+                    StaffUser.Create("Mesero 1", StaffRole.Waiter, "1111"),
+                    StaffUser.Create("Cocina", StaffRole.Kitchen, "2222"),
+                    StaffUser.Create("Caja", StaffRole.Cashier, "3333")
+                };
+
+                await context.StaffUsers.AddRangeAsync(staff, cancellationToken);
+                await context.SaveChangesAsync(cancellationToken);
+            }
         }
     }
 }
